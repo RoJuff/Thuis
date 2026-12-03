@@ -22,6 +22,7 @@ function save(key, value) {
 
 export class Store {
   constructor(config) {
+    this.config = config;
     this.records = new Map(load(CACHE_KEY, []).map((r) => [r.id, r]));
     this.queue = load(QUEUE_KEY, []);
     this.listeners = new Set();

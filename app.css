@@ -50,7 +50,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   padding: 6px 8px calc(env(safe-area-inset-bottom) + 4px);
   background: color-mix(in srgb, var(--card) 90%, transparent);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
@@ -233,3 +233,81 @@ body.wall { font-size: 19px; }
   .wall-grid { grid-template-columns: 1fr; }
   .clock { font-size: 54px; }
 }
+
+/* ---------- Categorieën, plakken, suggesties ---------- */
+.round.ghost { background: var(--card); color: var(--accent); border: 1px solid var(--line); }
+.cat-group { margin-top: 16px; }
+.cat-group h3 { margin: 0 4px 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
+.chip { display: inline-flex; align-items: center; padding: 0; overflow: hidden; }
+.chip-add { padding: 7px 4px 7px 12px; }
+.chip-x { padding: 7px 9px 7px 6px; color: var(--muted); display: grid; place-items: center; }
+.chip-x svg { width: 15px; height: 15px; }
+.bulk-group h4 { margin: 14px 0 6px; font-size: 15px; }
+.bulk-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.bulk-row .bulk-check { flex: 1; min-width: 0; }
+.bulk-check { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 10px !important; color: var(--text) !important; font-size: 16px !important; }
+.bulk-check input { width: 22px !important; height: 22px; flex: none; accent-color: var(--accent); margin-top: 1px; }
+.bulk-check em { color: var(--muted); font-style: normal; font-size: 13px; }
+.bulk-check small { display: block; color: var(--muted); font-size: 13px; }
+.bulk-row select { padding: 5px 8px !important; font-size: 13px !important; width: 38% !important; flex: none; color: var(--muted) !important; }
+.bulk-row.dup { opacity: .6; }
+.fields textarea { resize: vertical; }
+
+/* ---------- Weekmenu ---------- */
+.draft { margin-top: 10px; }
+.menu-day { margin-top: 18px; }
+.menu-day h4 { margin: 0 4px 8px; font-size: 16px; }
+.menu-day h4 small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.slot { background: var(--card); border-radius: var(--radius); padding: 10px 12px 12px; margin-bottom: 10px; }
+.slot.skipped { opacity: .65; }
+.slot-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+.slot-actions { display: flex; gap: 14px; text-transform: none; letter-spacing: 0; }
+.link.small { font-size: 14px; }
+.link.small svg { width: 16px; height: 16px; margin-right: 3px; }
+.opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.opt { position: relative; border: 2px solid var(--line); border-radius: 12px; background: var(--bg); transition: border-color .15s; }
+.opt.chosen { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.opt-main { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; padding: 10px 34px 10px 12px; min-height: 76px; gap: 4px; }
+.opt-name { font-weight: 600; font-size: 15px; line-height: 1.25; }
+.opt-meta { font-size: 13px; color: var(--muted); }
+.opt-check { position: absolute; right: 8px; bottom: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.opt-check svg { width: 14px; height: 14px; stroke-width: 3; }
+.opt-info { position: absolute; top: 6px; right: 6px; color: var(--muted); padding: 2px; }
+.opt-info svg { width: 20px; height: 20px; }
+.pill.wide { width: 100%; justify-content: center; margin-top: 8px; }
+.pill:disabled { opacity: .5; }
+.menu-row { align-items: flex-start; padding-top: 10px; padding-bottom: 10px; }
+.menu-row.is-today .menu-date { color: var(--accent); }
+.menu-date { width: 92px; flex: none; color: var(--muted); font-size: 14px; padding-top: 2px; }
+.menu-meals { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.menu-meals small { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.link-plain { text-align: left; font-weight: 500; color: inherit; }
+details.past { background: var(--card); border-radius: var(--radius); margin-bottom: 8px; }
+details.past summary { padding: 14px; cursor: pointer; font-weight: 500; }
+details.past summary small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+details.past .list { border-radius: 0 0 var(--radius) var(--radius); border-top: 1px solid var(--line); }
+.sheet-title { margin: 0; font-size: 21px; }
+.ing { margin: 4px 0 0; padding-left: 20px; }
+.ing li { padding: 3px 0; }
+fieldset.checks { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+fieldset.checks legend { color: var(--muted); font-size: 14px; margin-bottom: 6px; padding: 0; }
+.fields .switch, .fields .switch.inline { flex-direction: row !important; align-items: center; gap: 8px !important; color: var(--text) !important; font-size: 16px !important; }
+.fields .switch input { width: 22px !important; height: 22px; padding: 0 !important; accent-color: var(--accent); -webkit-appearance: auto !important; appearance: auto !important; }
+.switch.inline { align-self: end; padding-bottom: 12px; }
+
+/* ---------- Account & agenda's ---------- */
+.card h4 { margin: 18px 0 8px; font-size: 15px; }
+.card .list { background: var(--bg); }
+.buttons.sep { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pill.ghost-neutral { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+.sub.error { color: var(--danger) !important; }
+details.help { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+details.help summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+details.help p { margin: 8px 0; }
+.event.ext .time { font-style: italic; }
+
+/* ---------- Muurscherm extra ---------- */
+.wall-food { margin-top: 6px; font-size: 20px; }
+.wall-food .link-plain { font-weight: 600; }
+.fields input[type=checkbox] { -webkit-appearance: auto !important; appearance: auto !important; width: 22px !important; height: 22px; padding: 0 !important; accent-color: var(--accent); flex: none; }
+.bulk-row select { min-height: 0; }

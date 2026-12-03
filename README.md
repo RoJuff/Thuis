@@ -9,12 +9,19 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
 ## Wat zit erin
 
 - **Boodschappen**: toevoegen, afvinken ("in het mandje") en in één keer wissen. Ongedaan maken kan.
-  Met suggesties van wat je vaak haalt.
+  De lijst is ingedeeld in winkelcategorieën (groente, vlees, zuivel …). Plak een hele lijst in één keer
+  (ook uit een recept of chat): de app splitst die op en deelt alles automatisch in. Suggesties van wat je vaak haalt
+  kun je met × vergeten.
+- **Weekmenu**: kies het aantal dagen, maaltijden (ontbijt/lunch/diner), personen en voorkeuren. Per maaltijd krijg je
+  2 opties; als alles gekozen is, maakt de app de boodschappenlijst (hoeveelheden opgeteld en omgerekend).
+  Eerdere weken blijven zichtbaar, en jullie kunnen eigen recepten toevoegen.
 - **Agenda**: afspraken met tijd of voor de hele dag, voor jou, Isabel of samen (elk een eigen kleur).
   Ze kunnen elke week, maand of jaar terugkomen, handig voor verjaardagen.
 - **Taken**: eenmalig of terugkerend (dagelijks, wekelijks, om de week, maandelijks). Afgevinkte terugkerende taken
   schuiven automatisch door naar de volgende keer. Je kunt filteren per persoon.
-- **Muurscherm**: een iPad-weergave met klok, agenda voor 7 dagen, taken voor vandaag en de boodschappenlijst.
+- **Mijn account**: koppel je eigen agenda's (iPhone/iCloud, Google, Outlook) via hun iCal-link; de afspraken
+  verschijnen in de agenda en op het muurscherm (alleen-lezen, elk half uur ververst).
+- **Muurscherm**: een iPad-weergave met klok, wat jullie vandaag eten, agenda voor 7 dagen, taken voor vandaag en de boodschappenlijst.
   Je kunt alles direct op het scherm afvinken.
 
 ## Eenmalig instellen (ongeveer 15 minuten)
@@ -29,6 +36,13 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    (e-mailadres en wachtwoord, vink *Auto Confirm User* aan).
    Voor de iPad aan de muur kun je een van die accounts gebruiken, of een derde account maken.
 5. Ga naar **Project Settings → API** en kopieer de **Project URL** en de **anon public**-sleutel.
+
+6. **Agenda's koppelen (optioneel)**: zet de functie `ics-proxy` online. Die haalt agenda-links op, omdat de browser
+   dat zelf niet mag. Met de [Supabase CLI](https://supabase.com/docs/guides/cli):
+   ```sh
+   supabase functions deploy ics-proxy --no-verify-jwt --project-ref <jouw-project-ref>
+   ```
+   De functie controleert zelf of de aanvrager is ingelogd.
 
 ### 2. App koppelen
 
@@ -80,4 +94,7 @@ python3 -m http.server 8000
 - Gewone HTML, CSS en JavaScript, zonder build-stap.
 - `js/store.js` regelt de opslag: cache in `localStorage`, een wachtrij voor offline wijzigingen en live updates via Supabase Realtime.
 - `sw.js` zorgt dat de app offline opstart.
+- `js/categories.js` deelt artikelen in en splitst geplakte lijsten; `js/recipes.js` bevat de ingebouwde recepten;
+  `js/ical.js` leest agenda's (inclusief herhalingen en tijdzones).
+- `supabase/functions/ics-proxy` is de serverfunctie die agenda-links ophaalt.
 - `js/vendor/supabase.js` is de officiële supabase-js-bundel (v2.119.2), zodat de app niet afhankelijk is van een CDN.
