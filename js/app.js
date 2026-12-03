@@ -1,5 +1,8 @@
 import { Store, uid } from './store.js';
 import * as D from './dates.js';
+import { CATEGORIES, CAT, categorize, parseList, looksLikeList, capitalize } from './categories.js';
+import { BUILTIN_RECIPES, PANTRY, parseIngredient, formatAmount } from './recipes.js';
+import * as ICS from './ical.js';
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -41,7 +44,13 @@ const icons = {
   tick: '<svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg>',
   repeat: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5"/></svg>',
   exit: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+  menu: '<svg viewBox="0 0 24 24"><path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M9 3c-.8 1.3.8 2.7 0 4M13 3c-.8 1.3.8 2.7 0 4"/></svg>',
+  paste: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3.5h6v1M9 10h6M9 14h6M9 18h3"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg>',
+  shuffle: '<svg viewBox="0 0 24 24"><path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M17 14l3 3-3 3M4 17h3.5c1.5 0 2.4-1.1 3.2-2.6M13.3 9.6C14.1 8.1 15 7 16.5 7H20M17 4l3 3-3 3"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
 };
+const catSelect = (name, value) => select(name, CATEGORIES.map((c) => [c.id, `${c.icon} ${c.name}`]), value);
 
 // ---------- Toast met ongedaan maken ----------
 
@@ -106,16 +115,59 @@ function shopItems() {
   return { todo, done };
 }
 
-function addShop(name) {
+function addShop(name, { cat, note = '', quiet = false } = {}) {
   name = name.trim();
-  if (!name) return;
+  if (!name) return false;
   const exists = store.all('shop').find((i) => !i.data.done && i.data.name.toLowerCase() === name.toLowerCase());
-  if (exists) { toast(`${name} staat al op de lijst`); return; }
-  store.put('shop', { name, done: false, created: new Date().toISOString(), by: device.me || '' });
-  const h = device.history;
-  const key = name.toLowerCase();
-  h[key] = { name, n: (h[key]?.n || 0) + 1 };
-  device.history = h;
+  if (exists) { if (!quiet) toast(`${name} staat al op de lijst`); return false; }
+  store.put('shop', { name, cat: cat || categorize(name), note, done: false, created: new Date().toISOString(), by: device.me || '' });
+  if (name.length <= 40) {
+    const h = device.history;
+    const key = name.toLowerCase();
+    h[key] = { name, n: (h[key]?.n || 0) + 1 };
+    device.history = h;
+  }
+  return true;
+}
+
+function submitShopText(text) {
+  if (looksLikeList(text)) return bulkSheet(parseList(text));
+  addShop(text);
+}
+
+// Voorvertoning van meerdere artikelen: aanvinken, categorie kiezen, toevoegen.
+function bulkSheet(items, { title = 'Lijst toevoegen', onDone } = {}) {
+  if (!items.length) { toast('Geen artikelen gevonden in de tekst'); return; }
+  const open = new Set(store.all('shop').filter((i) => !i.data.done).map((i) => i.data.name.toLowerCase()));
+  const rows = items.map((it, i) => ({ ...it, i, dup: open.has(it.name.toLowerCase()) }));
+  const groups = CATEGORIES.map((c) => [c, rows.filter((r) => r.cat === c.id)]).filter(([, l]) => l.length);
+  sheet({
+    title,
+    saveLabel: 'Voeg toe',
+    body: `<p class="hint">${items.length} artikelen gevonden. Vink uit wat je niet nodig hebt; de categorie kun je aanpassen.</p>
+      ${groups.map(([c, list]) => `<div class="bulk-group"><h4>${c.icon} ${esc(c.name)}</h4>
+        ${list.map((r) => `<div class="bulk-row ${r.dup ? 'dup' : ''}">
+          <label class="bulk-check"><input type="checkbox" name="sel-${r.i}" ${r.dup || r.suspicious || r.pantry ? '' : 'checked'}>
+            <span>${esc(r.name)}${r.dup ? ' <em>(staat al op de lijst)</em>' : ''}${r.pantry ? ' <em>(voorraad, even checken)</em>' : ''}${r.note ? `<small>${esc(r.note)}</small>` : ''}</span></label>
+          ${catSelect(`cat-${r.i}`, r.cat)}
+        </div>`).join('')}</div>`).join('')}`,
+    onSave: (v) => {
+      let n = 0;
+      for (const r of rows) if (v[`sel-${r.i}`] && addShop(r.name, { cat: v[`cat-${r.i}`], note: r.note || '', quiet: true })) n++;
+      toast(n ? `${n} ${n === 1 ? 'artikel' : 'artikelen'} toegevoegd` : 'Niets toegevoegd');
+      onDone?.(n);
+    },
+  });
+}
+
+function pasteSheet() {
+  sheet({
+    title: 'Lijst plakken',
+    saveLabel: 'Verder',
+    body: `<label>Plak hier je boodschappenlijst<textarea name="text" rows="10" placeholder="Bijvoorbeeld:\n2 uien\n500 g kipfilet\n1 liter melk\n…of een hele lijst uit een recept of chat"></textarea></label>
+      <p class="hint">Elke regel, opsomming (met - of •) of kopje wordt herkend. Recepten en menu’s in de tekst worden overgeslagen.</p>`,
+    onSave: (v) => { setTimeout(() => bulkSheet(parseList(v.text)), 50); },
+  });
 }
 
 function toggleShop(id) {
@@ -126,13 +178,25 @@ function toggleShop(id) {
 
 function editShop(id) {
   const it = store.get(id);
-  sheet({
+  const isList = looksLikeList(it.data.name);
+  const dlg = sheet({
     title: 'Boodschap',
-    body: `<label>Wat<input name="name" value="${esc(it.data.name)}" required></label>
+    body: `${isList ? `<button type="button" class="pill" data-split>Opsplitsen in losse artikelen</button>
+           <p class="hint">Dit lijkt een hele lijst in één regel.</p>` : ''}
+           <label>Wat<textarea name="name" rows="${isList ? 5 : 1}" required>${esc(it.data.name)}</textarea></label>
+           <label>Categorie${catSelect('cat', it.data.cat || categorize(it.data.name))}</label>
            <label>Notitie<input name="note" value="${esc(it.data.note)}" placeholder="bijv. 2 pakken, merk, …"></label>`,
-    onSave: (v) => store.update(id, { name: v.name.trim() || it.data.name, note: v.note.trim() }),
-    onDelete: () => store.remove(id),
+    onSave: (v) => store.update(id, { name: v.name.trim() || it.data.name, note: v.note.trim(), cat: v.cat }),
+    onDelete: () => {
+      store.remove(id);
+      toast('Verwijderd', () => store.put('shop', it.data, id));
+    },
   });
+  const split = $('[data-split]', dlg);
+  if (split) split.onclick = () => {
+    dlg.close(); dlg.remove();
+    bulkSheet(parseList(it.data.name), { title: 'Opsplitsen', onDone: (n) => { if (n) store.remove(id); } });
+  };
 }
 
 function shopRow(it) {
@@ -148,7 +212,7 @@ function shopRow(it) {
 function suggestions() {
   const open = new Set(store.all('shop').filter((i) => !i.data.done).map((i) => i.data.name.toLowerCase()));
   return Object.values(device.history)
-    .filter((h) => !open.has(h.name.toLowerCase()))
+    .filter((h) => !open.has(h.name.toLowerCase()) && h.name.length <= 40 && !looksLikeList(h.name))
     .sort((a, b) => b.n - a.n)
     .slice(0, 12);
 }
@@ -156,6 +220,7 @@ function suggestions() {
 function shopForm() {
   return `<form class="addbar" data-shopform>
     <input name="name" placeholder="Wat moet er gehaald worden?" autocomplete="off" list="shop-history" enterkeyhint="done">
+    <button type="button" class="round ghost" data-paste aria-label="Lijst plakken" title="Lijst plakken">${icons.paste}</button>
     <button type="submit" class="round" aria-label="Toevoegen">${icons.plus}</button>
     <datalist id="shop-history"></datalist>
   </form>`;
@@ -166,16 +231,35 @@ function bindShop(el) {
     const f = e.target.closest('[data-shopform]');
     if (!f) return;
     e.preventDefault();
-    addShop(f.name.value);
+    submitShopText(f.name.value);
     f.name.value = '';
+  });
+  // Een geplakte lijst in het invoerveld meteen herkennen.
+  el.addEventListener('paste', (e) => {
+    const input = e.target.closest('[data-shopform] input');
+    const text = e.clipboardData?.getData('text') || '';
+    if (!input || !looksLikeList(text)) return;
+    e.preventDefault();
+    input.value = '';
+    bulkSheet(parseList(text));
   });
   el.addEventListener('click', (e) => {
     const t = e.target.closest('[data-toggle]');
     if (t) return toggleShop(t.dataset.toggle);
     const ed = e.target.closest('[data-edit]');
     if (ed) return editShop(ed.dataset.edit);
+    const fg = e.target.closest('[data-forget]');
+    if (fg) {
+      const h = device.history;
+      const entry = h[fg.dataset.forget];
+      delete h[fg.dataset.forget];
+      device.history = h;
+      render();
+      return toast(`“${entry?.name}” vergeten`, () => { const h2 = device.history; h2[fg.dataset.forget] = entry; device.history = h2; render(); });
+    }
     const s = e.target.closest('[data-suggest]');
     if (s) return addShop(s.dataset.suggest);
+    if (e.target.closest('[data-paste]')) return pasteSheet();
     if (e.target.closest('[data-clear]')) {
       const done = shopItems().done;
       done.forEach((i) => store.remove(i.id));
@@ -183,6 +267,25 @@ function bindShop(el) {
     }
   });
 }
+
+// Sorteer op artikel, niet op de hoeveelheid ervoor ("500 g kipfilet" → "kipfilet").
+const sortKey = (name) => name.toLowerCase().replace(/^[\d.,½¼¾]+\s*(g|gr|kg|ml|l|liter|st|stuks?|bakjes?|blikken|blik|pakken|pak|plakken|plak|tenen|teen|zakjes?|zakken|el|tl|bos)?\.?\s+/, '');
+
+function groupedShopHtml(todo) {
+  if (!todo.length) return '<p class="empty">De lijst is leeg. 🎉</p>';
+  const by = new Map();
+  for (const it of todo) {
+    const c = CAT[it.data.cat] ? it.data.cat : categorize(it.data.name);
+    if (!by.has(c)) by.set(c, []);
+    by.get(c).push(it);
+  }
+  return CATEGORIES.filter((c) => by.has(c.id)).map((c) => `
+    <section class="cat-group"><h3>${c.icon} ${esc(c.name)} · ${by.get(c.id).length}</h3>
+      <ul class="list">${by.get(c.id).sort((a, b) => sortKey(a.data.name).localeCompare(sortKey(b.data.name), 'nl')).map(shopRow).join('')}</ul></section>`).join('');
+}
+
+const chipsHtml = (sug) => (sug.length ? `<div class="chips"><span class="chips-label">Vaak gehaald · tik op × om te vergeten</span>${sug.slice(0, 10)
+  .map((s) => `<span class="chip"><button class="chip-add" data-suggest="${esc(s.name)}">+ ${esc(s.name)}</button><button class="chip-x" data-forget="${esc(s.name.toLowerCase())}" aria-label="Vergeet ${esc(s.name)}">${icons.x}</button></span>`).join('')}</div>` : '');
 
 const ShopView = {
   title: 'Boodschappen', icon: icons.cart,
@@ -195,10 +298,8 @@ const ShopView = {
     const sug = suggestions();
     $('#shop-history', el).innerHTML = sug.map((s) => `<option value="${esc(s.name)}">`).join('');
     $('[data-region]', el).innerHTML = `
-      ${todo.length ? `<ul class="list">${todo.map(shopRow).join('')}</ul>`
-        : '<p class="empty">De lijst is leeg. 🎉</p>'}
-      ${sug.length ? `<div class="chips"><span class="chips-label">Vaak gehaald</span>${sug.slice(0, 8)
-        .map((s) => `<button class="chip" data-suggest="${esc(s.name)}">+ ${esc(s.name)}</button>`).join('')}</div>` : ''}
+      ${groupedShopHtml(todo)}
+      ${chipsHtml(sug)}
       ${done.length ? `<div class="section-head"><h3>In het mandje · ${done.length}</h3>
         <button class="link" data-clear>Wis</button></div>
         <ul class="list">${done.map(shopRow).join('')}</ul>` : ''}`;
@@ -211,6 +312,28 @@ const ShopView = {
 
 const repeatLabels = { none: 'Niet herhalen', weekly: 'Elke week', monthly: 'Elke maand', yearly: 'Elk jaar' };
 
+// Afspraken uit gekoppelde agenda's (iCloud/Google/Outlook), alleen-lezen.
+const extMemo = new Map();
+function externalEvents(from, to) {
+  const out = [];
+  for (const cal of store.all('calendar')) {
+    ICS.refresh(store, cal, render);
+    const c = ICS.cached(cal.id);
+    if (!c?.events?.length) continue;
+    const key = `${cal.id}|${c.at}|${from}|${to}`;
+    if (!extMemo.has(key)) {
+      for (const k of extMemo.keys()) if (k.startsWith(`${cal.id}|`)) extMemo.delete(k);
+      extMemo.set(key, ICS.expand(c.events, from, to));
+    }
+    extMemo.get(key).forEach((o, i) => out.push({
+      id: `ext:${cal.id}:${i}`, ext: true, cal,
+      data: { title: o.title, date: o.date, time: o.time, end: o.end, who: cal.data.who, note: [o.multi, o.location].filter(Boolean).join(' · ') },
+    }));
+  }
+  return out;
+}
+const extById = new Map();
+
 function agendaDays(from, to) {
   const map = new Map();
   for (const ev of store.all('event')) {
@@ -219,11 +342,32 @@ function agendaDays(from, to) {
       map.get(d).push(ev);
     }
   }
+  extById.clear();
+  for (const ev of externalEvents(from, to)) {
+    extById.set(ev.id, ev);
+    if (!map.has(ev.data.date)) map.set(ev.data.date, []);
+    map.get(ev.data.date).push(ev);
+  }
   for (const list of map.values()) list.sort((a, b) => (a.data.time || '').localeCompare(b.data.time || ''));
   return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
+function showExternal(ev) {
+  const d = ev.data;
+  sheet({
+    title: 'Afspraak',
+    saveLabel: 'Sluit',
+    body: `<h3 class="sheet-title">${esc(d.title)}</h3>
+      <p>${esc(D.dayLabel(d.date))}, ${d.time ? `${esc(d.time)}${d.end ? `–${esc(d.end)}` : ''}` : 'hele dag'}</p>
+      ${d.note ? `<p class="hint">${esc(d.note)}</p>` : ''}
+      <p class="hint">Uit de gekoppelde agenda “${esc(ev.cal.data.name)}”${ev.cal.data.who ? ` (${esc(ev.cal.data.who)})` : ''}.
+      Wijzigen doe je in die agenda zelf; de app ververst elk half uur.</p>`,
+    onSave: () => {},
+  });
+}
+
 function editEvent(id, presetDate) {
+  if (id && id.startsWith('ext:')) { const ev = extById.get(id); if (ev) showExternal(ev); return; }
   const ev = id ? store.get(id) : null;
   const d = ev?.data || { date: presetDate || D.today(), repeat: 'none', who: '' };
   sheet({
@@ -252,9 +396,9 @@ function editEvent(id, presetDate) {
 function eventRow(ev) {
   const d = ev.data;
   const time = d.time ? `${d.time}${d.end ? `–${d.end}` : ''}` : 'Hele dag';
-  return `<li class="row event ${whoClass(d.who)}">
+  return `<li class="row event ${whoClass(d.who)} ${ev.ext ? 'ext' : ''}">
     <button class="row-main" data-event="${ev.id}">
-      <span class="time">${esc(time)}</span>
+      <span class="time">${esc(time)}${ev.ext ? ` · ${esc(ev.cal.data.name)}` : ''}</span>
       <span class="title">${esc(d.title)}${d.repeat && d.repeat !== 'none' ? `<i class="mini">${icons.repeat}</i>` : ''}</span>
       ${d.note ? `<span class="sub">${esc(d.note)}</span>` : ''}
     </button>
@@ -297,6 +441,325 @@ const AgendaView = {
     $('[data-region]', el).innerHTML = agendaHtml(agendaDays(from, to));
   },
 };
+
+// =====================================================================
+// Weekmenu
+// =====================================================================
+
+const MEALS = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Diner' };
+const MEAL_ORDER = ['ontbijt', 'lunch', 'diner'];
+
+function allRecipes() {
+  const own = store.all('recipe').map((r) => ({
+    id: r.id, custom: true, name: r.data.name, meal: r.data.meal || 'diner', veg: !!r.data.veg, time: +r.data.time || 30,
+    desc: r.data.desc || '', persons: +r.data.persons || 2, ing: (r.data.ing || '').split('\n').map((l) => l.trim()).filter(Boolean),
+  }));
+  return [...BUILTIN_RECIPES, ...own];
+}
+const recipeById = (id) => allRecipes().find((r) => r.id === id);
+
+const PLURAL = {
+  ui: 'uien', 'rode ui': 'rode uien', wortel: 'wortels', paprika: "paprika's", citroen: 'citroenen', limoen: 'limoenen',
+  avocado: "avocado's", courgette: 'courgettes', aubergine: 'aubergines', komkommer: 'komkommers', prei: 'preien', mango: "mango's",
+  rookworst: 'rookworsten', zalmfilet: 'zalmfilets', hamburger: 'hamburgers', kippenpoot: 'kippenpoten', schnitzel: 'schnitzels',
+  pizzabodem: 'pizzabodems', afbakstokbrood: 'afbakstokbroden', stokbrood: 'stokbroden', pitabroodje: 'pitabroodjes',
+  hamburgerbroodje: 'hamburgerbroodjes', kabeljauw: 'kabeljauwfilets', naan: 'naans', bagels: 'bagels', laurierblad: 'laurierbladeren',
+};
+
+// Ingrediënten van een recept voor N personen: [{ name, qty, unit }]
+function scaledIngredients(r, persons) {
+  return r.ing.map((line) => {
+    const p = parseIngredient(line);
+    const per = r.custom ? (p.qty == null ? null : p.qty / r.persons) : p.qty;
+    return { name: p.name, unit: p.unit, qty: per == null ? null : per * persons };
+  });
+}
+
+function ingredientLabel({ name, qty, unit }) {
+  if (qty == null) return capitalize(name);
+  const amt = formatAmount(qty, unit);
+  if (unit === 'el' || unit === 'tl') return `${capitalize(name)} (${amt})`;
+  if (unit === 'st') return `${amt} ${+amt > 1 ? (PLURAL[name.toLowerCase()] || name) : name}`;
+  return `${amt} ${name}`;
+}
+
+// Boodschappen voor een set (recept, personen): samengevoegd per ingrediënt.
+function shoppingFor(entries) {
+  const sum = new Map();
+  for (const { recipe, persons } of entries) {
+    for (const ing of scaledIngredients(recipe, persons)) {
+      const key = `${ing.name.toLowerCase()}|${ing.unit}`;
+      const cur = sum.get(key) || { ...ing, qty: ing.qty == null ? null : 0, recipes: new Set() };
+      if (ing.qty != null) cur.qty = (cur.qty || 0) + ing.qty;
+      cur.recipes.add(recipe.name);
+      sum.set(key, cur);
+    }
+  }
+  return [...sum.values()].map((i) => ({
+    name: ingredientLabel(i),
+    cat: categorize(i.name),
+    pantry: PANTRY.has(i.name.toLowerCase()),
+    note: `voor ${[...i.recipes].slice(0, 3).join(', ')}${i.recipes.size > 3 ? ` +${i.recipes.size - 3}` : ''}`,
+  }));
+}
+
+function menus() {
+  return store.all('menu').sort((a, b) => (b.data.start || '').localeCompare(a.data.start || '') || (b.data.created || '').localeCompare(a.data.created || ''));
+}
+const menuEnd = (m) => D.addDays(m.data.start, (m.data.days || 1) - 1);
+
+// Recepten die de afgelopen 3 weken gekozen zijn.
+function recentlyEaten(before) {
+  const from = D.addDays(before, -21);
+  const ids = new Set();
+  for (const m of store.all('menu')) {
+    for (const sl of m.data.slots || []) if (sl.choice && sl.choice !== 'skip' && sl.date >= from && sl.date < before) ids.add(sl.choice);
+  }
+  return ids;
+}
+
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function pickOptions(slot, params, used, recent, avoid = new Set()) {
+  let pool = allRecipes().filter((r) => r.meal === slot.meal);
+  const weekday = D.parse(slot.date).getDay();
+  if (params.veg === 'all' || (params.veg === 'some' && slot.vegDay)) pool = pool.filter((r) => r.veg).length >= 2 ? pool.filter((r) => r.veg) : pool;
+  if (params.quick && slot.meal === 'diner' && weekday >= 1 && weekday <= 5) {
+    const quick = pool.filter((r) => r.time <= 30);
+    if (quick.length >= 4) pool = quick;
+  }
+  const score = (r) => (avoid.has(r.id) ? 100 : 0) + (used.has(r.id) ? 10 : 0) + (recent.has(r.id) ? 5 : 0) + (r.custom ? -1 : 0) + Math.random() * 3;
+  const sorted = shuffle([...pool]).sort((a, b) => score(a) - score(b));
+  return sorted.slice(0, 2).map((r) => r.id);
+}
+
+function generateMenu(params) {
+  const recent = recentlyEaten(params.start);
+  const used = new Set();
+  const slots = [];
+  for (let i = 0; i < params.days; i++) {
+    const date = D.addDays(params.start, i);
+    for (const meal of MEAL_ORDER.filter((m) => params.meals.includes(m))) {
+      const slot = { date, meal, vegDay: params.veg === 'some' && meal === 'diner' && i % 3 === 1, choice: null };
+      slot.options = pickOptions(slot, params, meal === 'diner' ? used : new Set(), recent);
+      if (meal === 'diner') slot.options.forEach((id) => used.add(id));
+      slots.push(slot);
+    }
+  }
+  return { ...params, slots, status: 'draft', created: new Date().toISOString(), by: device.me || '' };
+}
+
+function newMenuSheet() {
+  const last = menus()[0]?.data;
+  const nextMonday = D.addDays(D.today(), (8 - new Date().getDay()) % 7 || 7);
+  sheet({
+    title: 'Nieuw weekmenu',
+    saveLabel: 'Maak menu',
+    body: `<div class="two">
+        <label>Vanaf<input type="date" name="start" value="${esc(new Date().getDay() >= 4 || new Date().getDay() === 0 ? nextMonday : D.today())}" required></label>
+        <label>Aantal dagen<input type="number" name="days" min="1" max="14" value="${esc(last?.days || 7)}" required></label>
+      </div>
+      <fieldset class="checks"><legend>Welke maaltijden?</legend>
+        ${MEAL_ORDER.map((m) => `<label class="switch"><input type="checkbox" name="meal-${m}" ${(last?.meals || ['diner']).includes(m) ? 'checked' : ''}> ${MEALS[m]}</label>`).join('')}
+      </fieldset>
+      <label>Voor hoeveel personen?<input type="number" name="persons" min="1" max="12" value="${esc(last?.persons || 2)}" required></label>
+      <label>Vegetarisch${select('veg', [['any', 'Maakt niet uit'], ['some', 'Een paar dagen per week'], ['all', 'Alles vegetarisch']], last?.veg || 'any')}</label>
+      <label class="switch"><input type="checkbox" name="quick" ${last?.quick ? 'checked' : ''}> Doordeweeks snel (max. 30 min)</label>
+      <p class="hint">Per maaltijd krijgen jullie 2 opties om uit te kiezen. Gerechten van de afgelopen 3 weken komen minder snel terug.</p>`,
+    onSave: (v) => {
+      const meals = MEAL_ORDER.filter((m) => v[`meal-${m}`]);
+      if (!meals.length) { toast('Kies minstens één maaltijd'); return false; }
+      const params = { start: v.start, days: Math.min(14, Math.max(1, +v.days || 7)), persons: Math.max(1, +v.persons || 2), meals, veg: v.veg, quick: !!v.quick };
+      for (const m of menus()) if (m.data.status === 'draft') store.remove(m.id);
+      store.put('menu', generateMenu(params));
+      go('menu');
+    },
+  });
+}
+
+function updateSlot(menuId, idx, patch) {
+  const m = store.get(menuId);
+  if (!m) return;
+  const slots = m.data.slots.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+  store.update(menuId, { slots });
+}
+
+function rerollSlot(menuId, idx) {
+  const m = store.get(menuId);
+  const slot = m.data.slots[idx];
+  const used = new Set(m.data.slots.filter((s, i) => i !== idx && s.meal === slot.meal).flatMap((s) => s.options));
+  const options = pickOptions(slot, m.data, used, recentlyEaten(m.data.start), new Set(slot.options));
+  updateSlot(menuId, idx, { options, choice: null });
+}
+
+function finishMenu(menuId) {
+  const m = store.get(menuId);
+  const entries = m.data.slots.filter((s) => s.choice && s.choice !== 'skip').map((s) => ({ recipe: recipeById(s.choice), persons: m.data.persons })).filter((e) => e.recipe);
+  store.update(menuId, { status: 'final' });
+  if (!entries.length) return;
+  bulkSheet(shoppingFor(entries), { title: 'Boodschappen voor het menu' });
+}
+
+function recipeSheet(id, persons = 2) {
+  const r = recipeById(id);
+  if (!r) return;
+  const ings = scaledIngredients(r, persons);
+  sheet({
+    title: MEALS[r.meal] || 'Recept',
+    saveLabel: 'Op de lijst',
+    body: `<h3 class="sheet-title">${esc(r.name)}</h3>
+      <p class="hint">${r.time} min${r.veg ? ' · vegetarisch' : ''} · voor ${persons} ${persons === 1 ? 'persoon' : 'personen'}${r.custom ? ' · eigen recept' : ''}</p>
+      ${r.desc ? `<p>${esc(r.desc)}</p>` : ''}
+      <ul class="ing">${ings.map((i) => `<li>${esc(ingredientLabel(i))}</li>`).join('')}</ul>`,
+    onSave: () => { setTimeout(() => bulkSheet(shoppingFor([{ recipe: r, persons }]), { title: r.name }), 50); },
+  });
+}
+
+function editRecipe(id) {
+  const rec = id ? store.get(id) : null;
+  const d = rec?.data || { meal: 'diner', persons: 2, time: 30 };
+  sheet({
+    title: rec ? 'Eigen recept' : 'Nieuw recept',
+    body: `<label>Naam<input name="name" value="${esc(d.name)}" required placeholder="bijv. Oma’s macaroni"></label>
+      <div class="two">
+        <label>Maaltijd${select('meal', Object.entries(MEALS), d.meal)}</label>
+        <label>Personen<input type="number" name="persons" min="1" max="12" value="${esc(d.persons)}"></label>
+      </div>
+      <div class="two">
+        <label>Tijd (min)<input type="number" name="time" min="5" max="300" step="5" value="${esc(d.time)}"></label>
+        <label class="switch inline"><input type="checkbox" name="veg" ${d.veg ? 'checked' : ''}> Vegetarisch</label>
+      </div>
+      <label>Ingrediënten (één per regel)<textarea name="ing" rows="7" placeholder="400 g kipfilet\n1 ui\n2 teen knoflook\n1 blik tomatenblokjes">${esc(d.ing)}</textarea></label>
+      <p class="hint">Hoeveelheden voor het aantal personen hierboven; de app rekent ze om.</p>
+      <label>Bereiding / notitie<textarea name="desc" rows="3">${esc(d.desc)}</textarea></label>`,
+    onSave: (v) => {
+      const data = { name: v.name.trim(), meal: v.meal, persons: +v.persons || 2, time: +v.time || 30, veg: !!v.veg, ing: v.ing.trim(), desc: v.desc.trim() };
+      if (rec) store.put('recipe', data, id); else store.put('recipe', data);
+    },
+    onDelete: rec ? () => { store.remove(id); toast('Recept verwijderd', () => store.put('recipe', rec.data, id)); } : null,
+  });
+}
+
+function optionCard(m, idx, rid) {
+  const r = recipeById(rid);
+  if (!r) return '';
+  const chosen = m.data.slots[idx].choice === rid;
+  return `<div class="opt ${chosen ? 'chosen' : ''}">
+    <button class="opt-main" data-choose="${idx}" data-rid="${esc(rid)}">
+      <span class="opt-name">${esc(r.name)}</span>
+      <span class="opt-meta">${r.time} min${r.veg ? ' · 🌱' : ''}${r.custom ? ' · eigen' : ''}</span>
+      ${chosen ? `<span class="opt-check">${icons.tick}</span>` : ''}
+    </button>
+    <button class="opt-info" data-recipe="${esc(rid)}" data-persons="${m.data.persons}" aria-label="Bekijk recept">${icons.info}</button>
+  </div>`;
+}
+
+function draftHtml(m) {
+  const slots = m.data.slots;
+  const done = slots.filter((s) => s.choice).length;
+  const days = [...new Set(slots.map((s) => s.date))];
+  return `<section class="draft">
+    <div class="section-head"><h3>Kies jullie menu · ${done}/${slots.length}</h3><button class="link" data-del-menu="${m.id}">Verwijder</button></div>
+    <p class="hint">Tik op een gerecht om het te kiezen. ${m.data.persons} personen · ${m.data.days} dagen.</p>
+    ${days.map((date) => `<div class="menu-day"><h4>${esc(D.longDate(date))}${D.diffDays(D.today(), date) <= 1 && D.diffDays(D.today(), date) >= 0 ? ` <small>${esc(D.dayLabel(date).toLowerCase())}</small>` : ''}</h4>
+      ${slots.map((s, i) => [s, i]).filter(([s]) => s.date === date).map(([s, i]) => `
+        <div class="slot ${s.choice === 'skip' ? 'skipped' : ''}">
+          <div class="slot-head"><span>${MEALS[s.meal]}</span>
+            <span class="slot-actions"><button class="link small" data-reroll="${i}">${icons.shuffle} Andere</button>
+            <button class="link small" data-skip="${i}">${s.choice === 'skip' ? 'Toch wel' : 'Overslaan'}</button></span></div>
+          ${s.choice === 'skip' ? '<p class="nothing">Overgeslagen (uit eten, restjes…)</p>' : `<div class="opts">${s.options.map((rid) => optionCard(m, i, rid)).join('')}</div>`}
+        </div>`).join('')}</div>`).join('')}
+    <button class="pill big wide" data-finish="${m.id}" ${done < slots.length ? 'disabled' : ''}>${done < slots.length ? `Nog ${slots.length - done} te kiezen` : 'Klaar: maak boodschappenlijst'}</button>
+  </section>`;
+}
+
+function chosenList(m, { compact = false } = {}) {
+  const days = [...new Set(m.data.slots.map((s) => s.date))];
+  return days.map((date) => {
+    const items = m.data.slots.filter((s) => s.date === date && s.choice && s.choice !== 'skip');
+    const skipped = m.data.slots.some((s) => s.date === date && s.choice === 'skip');
+    return `<li class="row menu-row ${date === D.today() ? 'is-today' : ''}"><span class="menu-date">${esc(D.dayLabel(date, false))}</span>
+      <span class="menu-meals">${items.map((s) => `<button class="link-plain" data-recipe="${esc(s.choice)}" data-persons="${m.data.persons}">${compact ? '' : `<small>${MEALS[s.meal]}</small> `}${esc(recipeById(s.choice)?.name || '?')}</button>`).join('')}
+      ${!items.length && skipped ? '<span class="nothing">—</span>' : ''}</span></li>`;
+  }).join('');
+}
+
+const MenuView = {
+  title: 'Weekmenu', tab: 'Menu', icon: icons.menu,
+  mount(el) {
+    el.innerHTML = `<div class="toolbar"><button class="pill" data-new-menu>${icons.plus} Nieuw weekmenu</button></div><div data-region></div>`;
+    el.addEventListener('click', (e) => {
+      const t = e.target;
+      if (t.closest('[data-new-menu]')) return newMenuSheet();
+      const ch = t.closest('[data-choose]');
+      if (ch) {
+        const m = menus().find((x) => x.data.status === 'draft');
+        const idx = +ch.dataset.choose;
+        return updateSlot(m.id, idx, { choice: m.data.slots[idx].choice === ch.dataset.rid ? null : ch.dataset.rid });
+      }
+      const rr = t.closest('[data-reroll]');
+      if (rr) return rerollSlot(menus().find((x) => x.data.status === 'draft').id, +rr.dataset.reroll);
+      const sk = t.closest('[data-skip]');
+      if (sk) {
+        const m = menus().find((x) => x.data.status === 'draft');
+        const idx = +sk.dataset.skip;
+        return updateSlot(m.id, idx, { choice: m.data.slots[idx].choice === 'skip' ? null : 'skip' });
+      }
+      const fin = t.closest('[data-finish]');
+      if (fin) return finishMenu(fin.dataset.finish);
+      const del = t.closest('[data-del-menu]');
+      if (del) {
+        const m = store.get(del.dataset.delMenu);
+        store.remove(m.id);
+        return toast('Menu verwijderd', () => store.put('menu', m.data, m.id));
+      }
+      const rc = t.closest('[data-recipe]');
+      if (rc) return recipeSheet(rc.dataset.recipe, +rc.dataset.persons || 2);
+      const lst = t.closest('[data-menu-list]');
+      if (lst) return finishMenu(lst.dataset.menuList);
+      if (t.closest('[data-new-recipe]')) return editRecipe(null);
+      const er = t.closest('[data-edit-recipe]');
+      if (er) return editRecipe(er.dataset.editRecipe);
+    });
+  },
+  update(el) {
+    const all = menus();
+    const draft = all.find((m) => m.data.status === 'draft');
+    const finals = all.filter((m) => m.data.status === 'final');
+    const current = finals.filter((m) => menuEnd(m) >= D.today()).sort((a, b) => a.data.start.localeCompare(b.data.start));
+    const past = finals.filter((m) => menuEnd(m) < D.today());
+    const own = store.all('recipe').sort((a, b) => a.data.name.localeCompare(b.data.name, 'nl'));
+    $('[data-region]', el).innerHTML = `
+      ${draft ? draftHtml(draft) : ''}
+      ${current.map((m) => `<section class="group"><div class="section-head"><h3>Menu ${esc(D.dayLabel(m.data.start, false).toLowerCase())}${m.data.days > 1 ? ` – ${esc(D.dayLabel(menuEnd(m), false).toLowerCase())}` : ''}</h3>
+        <button class="link" data-menu-list="${m.id}">Boodschappen</button></div>
+        <ul class="list">${chosenList(m)}</ul></section>`).join('')}
+      ${!draft && !current.length ? '<p class="empty">Nog geen weekmenu. Tik op “Nieuw weekmenu” om te beginnen.</p>' : ''}
+      ${past.length ? `<section class="group"><h3>Eerder gegeten</h3>
+        ${past.map((m) => `<details class="past"><summary>Week van ${esc(D.longDate(m.data.start))} <small>${m.data.slots.filter((s) => s.choice && s.choice !== 'skip').length} gerechten</small></summary>
+          <ul class="list">${chosenList(m)}</ul></details>`).join('')}</section>` : ''}
+      <section class="group"><div class="section-head"><h3>Eigen recepten · ${own.length}</h3><button class="link" data-new-recipe>+ Recept</button></div>
+        ${own.length ? `<ul class="list">${own.map((r) => `<li class="row"><button class="row-main" data-edit-recipe="${r.id}">
+          <span class="title">${esc(r.data.name)}</span><span class="sub">${MEALS[r.data.meal] || ''} · ${esc(r.data.time)} min${r.data.veg ? ' · 🌱' : ''}</span></button></li>`).join('')}</ul>`
+          : '<p class="hint">Voeg jullie favoriete gerechten toe; ze komen dan ook voor in de weekmenu’s.</p>'}
+      </section>`;
+  },
+};
+
+// Wat eten we vandaag (voor muurscherm)?
+function todaysMeals() {
+  const t = D.today();
+  const out = [];
+  for (const m of store.all('menu')) {
+    for (const s of m.data.slots || []) {
+      if (s.date === t && s.choice && s.choice !== 'skip' && (m.data.status === 'final' || s.choice)) {
+        const r = recipeById(s.choice);
+        if (r) out.push({ meal: s.meal, name: r.name, id: r.id, persons: m.data.persons });
+      }
+    }
+  }
+  return out.sort((a, b) => MEAL_ORDER.indexOf(a.meal) - MEAL_ORDER.indexOf(b.meal));
+}
 
 // =====================================================================
 // Taken
@@ -433,6 +896,78 @@ function changePassword() {
   });
 }
 
+// ---------- Agenda's koppelen ----------
+
+function calendarSheet(id) {
+  const cal = id ? store.get(id) : null;
+  const d = cal?.data || { who: device.me || '' };
+  sheet({
+    title: cal ? 'Agenda' : 'Agenda koppelen',
+    saveLabel: cal ? 'Bewaar' : 'Koppel',
+    body: `<label>Naam<input name="name" value="${esc(d.name)}" required placeholder="bijv. Werk, Privé, Sport"></label>
+      <label>iCal-link<textarea name="url" rows="3" required placeholder="webcal://… of https://…ics">${esc(d.url)}</textarea></label>
+      <label>Van wie is deze agenda?${whoSelect(d.who)}</label>
+      ${calendarHelp()}
+      <p class="hint">De afspraken worden alleen getoond (niet bewerkt) en elk half uur ververst. Jullie zien elkaars gekoppelde agenda’s.</p>`,
+    onSave: (v) => {
+      const url = v.url.trim();
+      if (!/^(webcals?|https?):\/\/\S+$/i.test(url)) { toast('Dat lijkt geen geldige link'); return false; }
+      const data = { ...d, name: v.name.trim(), url, who: v.who, owner: d.owner || store.user?.email || '' };
+      const rec = cal ? store.put('calendar', data, id) : store.put('calendar', data);
+      if (cal && cal.data.url !== url) ICS.forget(id);
+      toast('Agenda ophalen…');
+      ICS.refresh(store, rec, () => {
+        const c = ICS.cached(rec.id);
+        toast(c?.error ? `Ophalen mislukt: ${c.error}` : `“${data.name}” gekoppeld: ${c.events.length} afspraken gevonden`);
+        render();
+      }, true);
+    },
+    onDelete: cal ? () => { store.remove(id); ICS.forget(id); toast('Agenda ontkoppeld', () => store.put('calendar', cal.data, id)); } : null,
+  });
+}
+
+function calendarHelp() {
+  return `<details class="help"><summary>Waar vind ik de link?</summary>
+    <p><b>iPhone / iCloud:</b> open de app Agenda → tik onderaan op <i>Agenda’s</i> → tik op ⓘ naast de agenda →
+      zet <i>Openbare agenda</i> aan → <i>Deel link…</i> → <i>Kopieer</i>.</p>
+    <p><b>Google Agenda:</b> op een computer: calendar.google.com → ⚙️ Instellingen → kies links je agenda →
+      <i>Agenda integreren</i> → kopieer het <i>Geheime adres in iCal-indeling</i>.</p>
+    <p><b>Outlook / Microsoft 365:</b> outlook.com → ⚙️ Instellingen → Agenda → <i>Gedeelde agenda’s</i> →
+      <i>Een agenda publiceren</i> → kies agenda en “Kan alle details weergeven” → <i>Publiceren</i> → kopieer de ICS-link.</p>
+    <p class="hint">Iedereen met zo’n link kan de agenda lezen; deel hem dus niet verder.</p>
+  </details>`;
+}
+
+function calendarRow(cal) {
+  const c = ICS.cached(cal.id);
+  const status = !c ? 'Nog niet opgehaald' : c.error ? `⚠️ ${c.error}` : `${c.events.length} afspraken · bijgewerkt ${new Date(c.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}`;
+  return `<li class="row"><button class="row-main" data-cal="${cal.id}">
+    <span class="title">${esc(cal.data.name)}</span><span class="sub ${c?.error ? 'error' : ''}">${esc(status)}</span></button>${whoTag(cal.data.who)}</li>`;
+}
+
+function accountCard() {
+  if (!store.cloud) {
+    return `<section class="card"><h3>Mijn account</h3>
+      <p class="hint">De app draait nu alleen op dit apparaat. Accounts en gekoppelde agenda’s werken als de app aan Supabase gekoppeld is.</p></section>`;
+  }
+  const me = store.user?.email || '';
+  const cals = store.all('calendar').sort((a, b) => a.data.name.localeCompare(b.data.name, 'nl'));
+  const mine = cals.filter((c) => !c.data.owner || c.data.owner === me);
+  const others = cals.filter((c) => c.data.owner && c.data.owner !== me);
+  return `<section class="card account">
+    <h3>Mijn account</h3>
+    <p class="hint">Ingelogd als <b>${esc(me)}</b></p>
+    <label>Ik ben${select('me', [['', '— (gedeeld apparaat)'], ...people().map((x) => [x, x])], device.me)}</label>
+    <h4>Mijn agenda’s</h4>
+    ${mine.length ? `<ul class="list">${mine.map(calendarRow).join('')}</ul>` : '<p class="hint">Koppel je iPhone-, Google- of Outlook-agenda; je afspraken verschijnen dan in Thuis en op het muurscherm.</p>'}
+    <div class="buttons"><button class="pill" data-add-cal>${icons.plus} Agenda koppelen</button>
+      ${cals.length ? '<button class="pill ghost-neutral" data-refresh-cals>Nu verversen</button>' : ''}</div>
+    ${others.length ? `<h4>Agenda’s van anderen</h4><ul class="list">${others.map(calendarRow).join('')}</ul>` : ''}
+    <div class="buttons sep"><button class="pill" data-password>Wachtwoord wijzigen</button>
+      <button class="pill ghost" data-logout>Uitloggen</button></div>
+  </section>`;
+}
+
 const MoreView = {
   title: 'Meer', icon: icons.more,
   mount(el) {
@@ -460,12 +995,22 @@ const MoreView = {
       if (e.target.closest('[data-wall]')) go('muur');
       if (e.target.closest('[data-logout]')) { await store.signOut(); boot(); }
       if (e.target.closest('[data-password]')) changePassword();
+      if (e.target.closest('[data-add-cal]')) calendarSheet(null);
+      const c = e.target.closest('[data-cal]');
+      if (c) calendarSheet(c.dataset.cal);
+      if (e.target.closest('[data-refresh-cals]')) {
+        toast('Agenda’s verversen…');
+        await Promise.all(store.all('calendar').map((cal) => ICS.refresh(store, cal, null, true)));
+        render();
+        toast('Agenda’s ververst');
+      }
     });
   },
   update(el) {
     const p = people();
     const statusText = { lokaal: 'Alleen op dit apparaat (nog niet gekoppeld aan Supabase)', online: 'Gesynchroniseerd', offline: 'Offline — wijzigingen worden later verstuurd', verbinden: 'Verbinden…' }[store.status];
     $('[data-region]', el).innerHTML = `
+      ${accountCard()}
       <section class="card">
         <h3>Wie wonen hier?</h3>
         <form class="stack">
@@ -476,15 +1021,13 @@ const MoreView = {
       </section>
       <section class="card">
         <h3>Dit apparaat</h3>
-        <label>Wie gebruikt dit apparaat?${select('me', [['', '— (gedeeld apparaat)'], ...p.map((x) => [x, x])], device.me)}</label>
+        ${store.cloud ? '' : `<label>Wie gebruikt dit apparaat?${select('me', [['', '— (gedeeld apparaat)'], ...p.map((x) => [x, x])], device.me)}</label>`}
         <label class="switch"><input type="checkbox" name="wall" ${device.wall ? 'checked' : ''}> Altijd openen als muurscherm</label>
         <button class="pill" data-wall>Open muurscherm</button>
       </section>
       <section class="card">
         <h3>Synchronisatie</h3>
         <p><span class="dot ${store.status}"></span> ${esc(statusText)}</p>
-        ${store.user ? `<p class="hint">Ingelogd als ${esc(store.user.email)}</p><div class="buttons"><button class="pill" data-password>Wachtwoord wijzigen</button>
-          <button class="pill ghost" data-logout>Uitloggen</button></div>` : ''}
       </section>
       <section class="card">
         <h3>Op je beginscherm zetten</h3>
@@ -508,7 +1051,7 @@ const WallView = {
   mount(el) {
     el.innerHTML = `
       <header class="wall-head">
-        <div><div class="clock" data-clock></div><div class="date" data-date></div></div>
+        <div><div class="clock" data-clock></div><div class="date" data-date></div><div class="wall-food" data-food></div></div>
         <div class="wall-actions"><span class="dot" data-status></span><button class="link" data-exit>${icons.exit} App</button></div>
       </header>
       <div class="wall-grid">
@@ -523,6 +1066,8 @@ const WallView = {
       if (e.target.closest('[data-new-event]')) editEvent(null);
       const r = e.target.closest('[data-event]');
       if (r) editEvent(r.dataset.event);
+      const rc = e.target.closest('[data-recipe]');
+      if (rc) recipeSheet(rc.dataset.recipe, +rc.dataset.persons || 2);
     });
     keepAwake();
   },
@@ -531,6 +1076,8 @@ const WallView = {
     $('[data-clock]', el).textContent = now.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
     $('[data-date]', el).textContent = D.longDate(D.today());
     $('[data-status]', el).className = `dot ${store.status}`;
+    const food = todaysMeals();
+    $('[data-food]', el).innerHTML = food.length ? `🍽️ ${food.map((f) => `<button class="link-plain" data-recipe="${esc(f.id)}" data-persons="${f.persons}">${food.length > 1 ? `${MEALS[f.meal]}: ` : 'Vandaag: '}${esc(f.name)}</button>`).join(' · ')}` : '';
     const from = D.today(); const to = D.addDays(from, 6);
     $('[data-agenda]', el).innerHTML = agendaHtml(agendaDays(from, to), { long: false, emptyDays: true, from, to });
     const g = choreGroups();
@@ -540,7 +1087,7 @@ const WallView = {
       || '<p class="empty">Niets te doen vandaag. ✨</p>';
     const { todo, done } = shopItems();
     $('#shop-history', el).innerHTML = suggestions().map((s) => `<option value="${esc(s.name)}">`).join('');
-    $('[data-shop]', el).innerHTML = (todo.length ? `<ul class="list">${todo.map(shopRow).join('')}</ul>` : '<p class="empty">Niets nodig.</p>')
+    $('[data-shop]', el).innerHTML = (todo.length ? groupedShopHtml(todo) : '<p class="empty">Niets nodig.</p>')
       + (done.length ? `<div class="section-head"><h3>In het mandje · ${done.length}</h3><button class="link" data-clear>Wis</button></div>` : '');
   },
 };
@@ -549,7 +1096,7 @@ const WallView = {
 // Navigatie
 // =====================================================================
 
-const views = { boodschappen: ShopView, agenda: AgendaView, taken: ChoreView, meer: MoreView, muur: WallView };
+const views = { boodschappen: ShopView, menu: MenuView, agenda: AgendaView, taken: ChoreView, meer: MoreView, muur: WallView };
 let current;
 let viewEl;
 
@@ -563,8 +1110,8 @@ function go(name) {
   app.innerHTML = wall ? '<main class="view wallview"></main>' : `
     <header class="top"><h1>${esc(views[name].title)}</h1><span class="dot" data-status title="Synchronisatie"></span></header>
     <main class="view"></main>
-    <nav class="tabs">${['boodschappen', 'agenda', 'taken', 'meer'].map((k) => `
-      <button class="${k === name ? 'on' : ''}" data-go="${k}">${views[k].icon}<span>${esc(views[k].title)}</span>${k === 'boodschappen' || k === 'taken' ? `<b class="badge" data-badge="${k}"></b>` : ''}</button>`).join('')}
+    <nav class="tabs">${['boodschappen', 'menu', 'agenda', 'taken', 'meer'].map((k) => `
+      <button class="${k === name ? 'on' : ''}" data-go="${k}">${views[k].icon}<span>${esc(views[k].tab || views[k].title)}</span>${k === 'boodschappen' || k === 'taken' ? `<b class="badge" data-badge="${k}"></b>` : ''}</button>`).join('')}
     </nav>`;
   viewEl = $('.view', app);
   views[name].mount(viewEl);
