@@ -3,6 +3,7 @@ import * as D from './dates.js';
 import { CATEGORIES, CAT, categorize, parseList, looksLikeList, capitalize } from './categories.js';
 import { BUILTIN_RECIPES, PANTRY, parseIngredient, formatAmount } from './recipes.js';
 import * as ICS from './ical.js';
+import { STEPS } from './steps.js';
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -600,19 +601,33 @@ function finishMenu(menuId) {
   bulkSheet(shoppingFor(entries), { title: 'Boodschappen voor het menu' });
 }
 
+function recipeSteps(r) {
+  if (!r.custom) return STEPS[r.id] || [];
+  // Eigen recept: elke regel van de bereiding is een stap (alleen als er meerdere regels zijn).
+  const lines = (r.desc || '').split('\n').map((l) => l.replace(/^\s*(\d+[.)]|[-•*])\s*/, '').trim()).filter(Boolean);
+  return lines.length > 1 ? lines : [];
+}
+
 function recipeSheet(id, persons = 2) {
   const r = recipeById(id);
   if (!r) return;
   const ings = scaledIngredients(r, persons);
-  sheet({
+  const steps = recipeSteps(r);
+  keepAwake(); // scherm aan laten tijdens het koken
+  const dlg = sheet({
     title: MEALS[r.meal] || 'Recept',
     saveLabel: 'Op de lijst',
     body: `<h3 class="sheet-title">${esc(r.name)}</h3>
       <p class="hint">${r.time} min${r.veg ? ' · vegetarisch' : ''} · voor ${persons} ${persons === 1 ? 'persoon' : 'personen'}${r.custom ? ' · eigen recept' : ''}</p>
-      ${r.desc ? `<p>${esc(r.desc)}</p>` : ''}
-      <ul class="ing">${ings.map((i) => `<li>${esc(ingredientLabel(i))}</li>`).join('')}</ul>`,
+      ${r.desc && !(r.custom && steps.length) ? `<p>${esc(r.desc)}</p>` : ''}
+      <h4 class="recipe-h">Ingrediënten <small>voor ${persons} ${persons === 1 ? 'persoon' : 'personen'}</small></h4>
+      <ul class="ing">${ings.map((i) => `<li>${esc(ingredientLabel(i))}</li>`).join('')}</ul>
+      ${steps.length ? `<h4 class="recipe-h">Bereiding</h4>
+      <ol class="steps">${steps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol>` : ''}
+      <p class="hint">Tip: het scherm blijft aan zolang dit recept openstaat. Met “Op de lijst” zet je de ingrediënten op de boodschappenlijst.</p>`,
     onSave: () => { setTimeout(() => bulkSheet(shoppingFor([{ recipe: r, persons }]), { title: r.name }), 50); },
   });
+  dlg.addEventListener('close', () => { if (current !== 'muur') { wakeLock?.release?.().catch(() => {}); wakeLock = null; } });
 }
 
 function editRecipe(id) {
@@ -660,7 +675,7 @@ function draftHtml(m) {
   const days = [...new Set(slots.map((s) => s.date))];
   return `<section class="draft">
     <div class="section-head"><h3>Kies jullie menu · ${done}/${slots.length}</h3><button class="link" data-del-menu="${m.id}">Verwijder</button></div>
-    <p class="hint">Tik op een gerecht om het te kiezen. ${m.data.persons} personen · ${m.data.days} dagen.</p>
+    <p class="hint">Tik op een gerecht om het te kiezen, of op ⓘ voor het recept. ${m.data.persons} personen · ${m.data.days} dagen.</p>
     ${days.map((date) => `<div class="menu-day"><h4>${esc(D.longDate(date))}${D.diffDays(D.today(), date) <= 1 && D.diffDays(D.today(), date) >= 0 ? ` <small>${esc(D.dayLabel(date).toLowerCase())}</small>` : ''}</h4>
       ${slots.map((s, i) => [s, i]).filter(([s]) => s.date === date).map(([s, i]) => `
         <div class="slot ${s.choice === 'skip' ? 'skipped' : ''}">
@@ -679,7 +694,7 @@ function chosenList(m, { compact = false } = {}) {
     const items = m.data.slots.filter((s) => s.date === date && s.choice && s.choice !== 'skip');
     const skipped = m.data.slots.some((s) => s.date === date && s.choice === 'skip');
     return `<li class="row menu-row ${date === D.today() ? 'is-today' : ''}"><span class="menu-date">${esc(D.dayLabel(date, false))}</span>
-      <span class="menu-meals">${items.map((s) => `<button class="link-plain" data-recipe="${esc(s.choice)}" data-persons="${m.data.persons}">${compact ? '' : `<small>${MEALS[s.meal]}</small> `}${esc(recipeById(s.choice)?.name || '?')}</button>`).join('')}
+      <span class="menu-meals">${items.map((s) => `<button class="link-plain meal-link" data-recipe="${esc(s.choice)}" data-persons="${m.data.persons}">${compact ? '' : `<small>${MEALS[s.meal]}</small> `}<span>${esc(recipeById(s.choice)?.name || '?')}</span><span class="recipe-go">Recept ›</span></button>`).join('')}
       ${!items.length && skipped ? '<span class="nothing">—</span>' : ''}</span></li>`;
   }).join('');
 }

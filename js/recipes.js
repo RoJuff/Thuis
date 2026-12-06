@@ -6,7 +6,7 @@ const R = (id, name, meal, opts, desc, ing) => ({ id, name, meal, veg: !!opts.ve
 export const BUILTIN_RECIPES = [
   // ---------------- Diner ----------------
   R('d-tikka', 'Romige kip tikka masala met rijst', 'diner', { time: 35 }, 'Kip aanbraden met ui, knoflook en kruiden, laten sudderen in tomaat en kookroom. Met basmatirijst.',
-    ['125 g kipfilet', '75 g basmatirijst', '0.5 st ui', '1 teen knoflook', '100 g tomatenblokjes', '50 ml kookroom', '1 tl garam masala', '0.5 tl kurkuma', '0.5 tl komijnpoeder', '15 g verse koriander']),
+    ['125 g kipfilet', '75 g basmatirijst', '0.5 st ui', '1 teen knoflook', '100 g tomatenblokjes', '50 ml kookroom', '1 tl garam masala', '0.5 tl kurkuma', '0.5 tl komijnpoeder', '5 g verse koriander']),
   R('d-spaghetti-bolo', 'Spaghetti bolognese', 'diner', { time: 30 }, 'Gehakt rul bakken met ui, wortel en knoflook, tomaten erbij en laten pruttelen. Met spaghetti en Parmezaanse kaas.',
     ['100 g rundergehakt', '90 g spaghetti', '0.5 st ui', '0.5 st wortel', '1 teen knoflook', '125 g tomatenblokjes', '0.5 el tomatenpuree', '1 tl italiaanse kruiden', '15 g Parmezaanse kaas']),
   R('d-zalm-puree', 'Zalm met aardappelpuree en sperziebonen', 'diner', { time: 30 }, 'Zalmfilet in de pan of oven, romige aardappelpuree en gekookte sperziebonen met een beetje boter.',
@@ -48,7 +48,7 @@ export const BUILTIN_RECIPES = [
   R('d-vis-oven', 'Kabeljauw uit de oven met groenten en krieltjes', 'diner', { time: 35 }, 'Kabeljauw op een bedje van courgette, paprika en tomaat, met krieltjes.',
     ['1 st kabeljauw', '250 g krieltjes', '0.5 st courgette', '0.5 st paprika', '1 st tomaten', '0.25 st citroen']),
   R('d-kibbeling', 'Visburrito met koolvis en mangosalsa', 'diner', { time: 30 }, 'Gebakken koolvis in wraps met mango, rode ui, koriander en limoen.',
-    ['125 g koolvis', '2 st wraps', '0.33 st mango', '0.25 st rode ui', '0.25 st limoen', '15 g verse koriander', '30 g ijsbergsla']),
+    ['125 g koolvis', '2 st wraps', '0.33 st mango', '0.25 st rode ui', '0.25 st limoen', '5 g verse koriander', '30 g ijsbergsla']),
   R('d-curry-groente', 'Groene curry met groenten en tofu', 'diner', { veg: true, time: 30 }, 'Tofu en groenten in kokosmelk met groene currypasta, met rijst.',
     ['75 g pandanrijst', '100 g tofu', '150 g roerbakgroente', '100 ml kokosmelk', '1 el groene currypasta', '0.25 st limoen']),
   R('d-dahl', 'Linzendahl met naan', 'diner', { veg: true, time: 30 }, 'Rode linzen met ui, gember, tomaat en kokosmelk; met naan en spinazie.',
@@ -60,7 +60,7 @@ export const BUILTIN_RECIPES = [
   R('d-pizza', 'Zelfgemaakte pizza', 'diner', { veg: true, time: 35 }, 'Pizzabodem met tomatensaus, mozzarella, paprika, champignons en rucola.',
     ['1 st pizzabodem', '50 ml tomatensaus', '60 g mozzarella', '0.33 st paprika', '50 g champignons', '15 g rucola']),
   R('d-gnocchi', 'Gnocchi uit de oven met tomaat en mozzarella', 'diner', { veg: true, time: 25 }, 'Gnocchi in tomatensaus met mozzarella en basilicum uit de oven.',
-    ['200 g gnocchi', '150 g tomatenblokjes', '60 g mozzarella', '1 teen knoflook', '10 g verse basilicum']),
+    ['200 g gnocchi', '150 g tomatenblokjes', '60 g mozzarella', '1 teen knoflook', '5 g verse basilicum']),
   R('d-pannenkoeken', 'Pannenkoeken', 'diner', { veg: true, time: 30 }, 'Pannenkoeken naar keuze: met appel, kaas of stroop.',
     ['75 g bloem', '150 ml melk', '1 st eieren', '0.5 st appels', '20 g geraspte kaas', '1 el stroop']),
   R('d-soep-tomaat', 'Tomatensoep met balletjes en tosti', 'diner', { time: 30 }, 'Gevulde tomatensoep met soepballetjes, met een tosti ham-kaas.',
