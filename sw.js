@@ -1,8 +1,8 @@
 // Service worker: app werkt ook offline. Eerst netwerk (altijd de nieuwste versie), anders de cache.
-const CACHE = 'thuis-v2';
+const CACHE = 'thuis-v3';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest',
-  './js/app.js', './js/store.js', './js/dates.js', './js/categories.js', './js/recipes.js', './js/ical.js', './js/config.js', './js/vendor/supabase.js',
+  './js/app.js', './js/store.js', './js/dates.js', './js/categories.js', './js/recipes.js', './js/ical.js', './js/steps.js', './js/config.js', './js/vendor/supabase.js',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
 ];
 
