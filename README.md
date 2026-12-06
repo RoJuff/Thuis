@@ -94,6 +94,7 @@ python3 -m http.server 8000
 - Gewone HTML, CSS en JavaScript, zonder build-stap.
 - `js/store.js` regelt de opslag: cache in `localStorage`, een wachtrij voor offline wijzigingen en live updates via Supabase Realtime.
 - `sw.js` zorgt dat de app offline opstart.
+- `js/version.js` bevat het versienummer (onder **Meer → Over Thuis**). Verhoog `VERSION` bij een nieuwe versie; build-code en publicatiedatum vult de publicatie zelf in.
 - `js/categories.js` deelt artikelen in en splitst geplakte lijsten; `js/recipes.js` bevat de ingebouwde recepten;
   `js/ical.js` leest agenda's (inclusief herhalingen en tijdzones).
 - `supabase/functions/ics-proxy` is de serverfunctie die agenda-links ophaalt.

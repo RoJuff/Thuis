@@ -4,6 +4,7 @@ import { CATEGORIES, CAT, categorize, parseList, looksLikeList, capitalize } fro
 import { BUILTIN_RECIPES, PANTRY, parseIngredient, formatAmount } from './recipes.js';
 import * as ICS from './ical.js';
 import { STEPS } from './steps.js';
+import { VERSION, BUILD, BUILD_DATE } from './version.js';
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1010,6 +1011,15 @@ const MoreView = {
       if (e.target.closest('[data-wall]')) go('muur');
       if (e.target.closest('[data-logout]')) { await store.signOut(); boot(); }
       if (e.target.closest('[data-password]')) changePassword();
+      if (e.target.closest('[data-update]')) {
+        toast('Nieuwste versie ophalen…');
+        try {
+          const reg = await navigator.serviceWorker?.getRegistration();
+          await reg?.update();
+          for (const k of await caches.keys()) await caches.delete(k);
+        } catch { /* geen service worker */ }
+        location.reload();
+      }
       if (e.target.closest('[data-add-cal]')) calendarSheet(null);
       const c = e.target.closest('[data-cal]');
       if (c) calendarSheet(c.dataset.cal);
@@ -1043,6 +1053,12 @@ const MoreView = {
       <section class="card">
         <h3>Synchronisatie</h3>
         <p><span class="dot ${store.status}"></span> ${esc(statusText)}</p>
+      </section>
+      <section class="card">
+        <h3>Over Thuis</h3>
+        <p>Versie <b>${esc(VERSION)}</b>${BUILD !== 'dev' ? ` <span class="hint">· build ${esc(BUILD)}</span>` : ' <span class="hint">· ontwikkelversie</span>'}</p>
+        ${BUILD_DATE ? `<p class="hint">Gepubliceerd op ${esc(new Date(BUILD_DATE).toLocaleString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</p>` : ''}
+        <button class="pill ghost-neutral" data-update>Nieuwste versie laden</button>
       </section>
       <section class="card">
         <h3>Op je beginscherm zetten</h3>
