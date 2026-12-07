@@ -15,11 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Bouwen en publiceren zijn aparte jobs. In één job zocht deploy-pages soms naar het
+  # pakketje voordat GitHub het had geregistreerd ("No artifacts named github-pages").
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Bestanden verzamelen
@@ -35,8 +34,16 @@ jobs:
           sed -i "s/^const CACHE = 'thuis-[^']*';/const CACHE = 'thuis-$BUILD';/" _site/sw.js
           cat _site/js/version.js
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
