@@ -5,6 +5,7 @@ import { BUILTIN_RECIPES, PANTRY, parseIngredient, formatAmount } from './recipe
 import * as ICS from './ical.js';
 import { STEPS } from './steps.js';
 import { VERSION, BUILD, BUILD_DATE } from './version.js';
+import * as P from './plants.js';
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -50,6 +51,9 @@ const icons = {
   paste: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3.5h6v1M9 10h6M9 14h6M9 18h3"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg>',
   shuffle: '<svg viewBox="0 0 24 24"><path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M17 14l3 3-3 3M4 17h3.5c1.5 0 2.4-1.1 3.2-2.6M13.3 9.6C14.1 8.1 15 7 16.5 7H20M17 4l3 3-3 3"/></svg>',
+  leaf: '<svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-14 0 10-6 15-13 15"/><path d="M5 20c3-5 6-8 10-10"/></svg>',
+  camera: '<svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  drop: '<svg viewBox="0 0 24 24"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10Z"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
 };
 const catSelect = (name, value) => select(name, CATEGORIES.map((c) => [c.id, `${c.icon} ${c.name}`]), value);
@@ -887,6 +891,305 @@ const ChoreView = {
 };
 
 // =====================================================================
+// Planten
+// =====================================================================
+
+const plantList = () => store.all('plant').sort((a, b) =>
+  (a.data.room || '').localeCompare(b.data.room || '', 'nl') || (a.data.name || '').localeCompare(b.data.name || '', 'nl'));
+const thirstyPlants = () => store.all('plant').filter((p) => { const n = P.waterDue(p); return n !== null && n <= 0; });
+const rooms = () => [...new Set(store.all('plant').map((p) => p.data.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl'));
+const lightLabel = (v) => P.LIGHT.find(([k]) => k === v)?.[1] || '';
+const statusTag = (st) => { const s = P.STATUS[st]; return s ? `<span class="pstatus ${s.cls}">${esc(s.label)}</span>` : ''; };
+
+function waterPlant(id) {
+  const p = store.get(id);
+  if (!p) return;
+  const prev = { ...p.data };
+  store.update(id, { lastWatered: D.today(), lastWateredBy: device.me || '' });
+  const next = P.nextWater(store.get(id));
+  toast(`💧 ${p.data.name}${next ? ` — volgende keer ${D.dayLabel(next).toLowerCase()}` : ''}`, () => store.put('plant', prev, id));
+}
+
+function plantRow(p) {
+  const d = p.data;
+  const due = P.waterDue(p);
+  const thirsty = due !== null && due <= 0;
+  const recheck = d.recheck && d.recheck <= D.today();
+  const sub = [d.room, P.waterLabel(p), recheck ? 'tijd voor een nieuwe scan' : ''].filter(Boolean).join(' · ');
+  return `<li class="row plant ${due !== null && due < 0 ? 'late' : ''}">
+    ${thirsty ? `<button class="tickbox water" data-water="${p.id}" aria-label="Water gegeven">${icons.drop}</button>` : ''}
+    <button class="row-main plant-main" data-plant="${p.id}">
+      ${d.photo ? `<img class="pthumb" src="${esc(d.photo)}" alt="">` : `<span class="pthumb none">${icons.leaf}</span>`}
+      <span class="ptext"><span class="title">${esc(d.name)}</span><span class="sub">${esc(sub)}</span></span>
+    </button>
+    ${statusTag(d.status)}
+  </li>`;
+}
+
+// ---------- Rapport ----------
+
+function reportHtml(r) {
+  if (!r) return '';
+  if (r.is_plant === false) {
+    return '<p class="pbanner bad">Op deze foto’s is geen plant goed te herkennen. Maak een nieuwe foto van de hele plant, bij daglicht.</p>';
+  }
+  const s = P.STATUS[r.gezondheid?.status] || P.STATUS.aandacht;
+  const soort = r.soort || {};
+  const v = r.verzorging || {};
+  const sev = { laag: 'Licht', middel: 'Middel', hoog: 'Ernstig' };
+  const plek = { goed: 'ok', 'kan beter': 'warn', 'niet goed': 'bad', onbekend: '' };
+  const tox = { 'niet giftig': 'ok', 'licht giftig': 'warn', giftig: 'bad', onbekend: '' };
+  const row = (label, text) => (text ? `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>` : '');
+  return `
+    <p class="pbanner ${s.cls}">${s.icon} <b>${esc(s.label)}</b> — ${esc(r.gezondheid?.samenvatting)}</p>
+    <p class="psoort"><b>${esc(soort.naam)}</b> <i>${esc(soort.latijn)}</i>
+      <span class="hint">· zekerheid ${esc(soort.zekerheid)}${soort.alternatieven?.length ? ` · kan ook zijn: ${esc(soort.alternatieven.join(', '))}` : ''}</span></p>
+    ${(r.problemen || []).length ? `<h4>Wat er te zien is</h4>${r.problemen.map((x) => `
+      <div class="pproblem">
+        <div class="phead"><b>${esc(x.titel)}</b> <span class="pstatus ${x.ernst === 'hoog' ? 'bad' : x.ernst === 'middel' ? 'warn' : 'ok'}">${esc(sev[x.ernst] || x.ernst)}</span></div>
+        ${x.besmettelijk ? '<p class="pwarn">Kan overslaan op andere planten: zet deze plant even apart.</p>' : ''}
+        <p>${esc(x.wat_te_zien)}</p>
+        <p><span class="hint">Oorzaak:</span> ${esc(x.oorzaak)}</p>
+        ${x.aanpak?.length ? `<ol>${x.aanpak.map((a) => `<li>${esc(a)}</li>`).join('')}</ol>` : ''}
+      </div>`).join('')}` : ''}
+    ${r.plek ? `<h4>De plek <span class="pstatus ${plek[r.plek.oordeel] || ''}">${esc(r.plek.oordeel)}</span></h4>
+      <p>${esc(r.plek.uitleg)}</p>${r.plek.advies ? `<p><span class="hint">Advies:</span> ${esc(r.plek.advies)}</p>` : ''}` : ''}
+    <h4>Verzorging</h4>
+    <dl class="pcare">
+      ${v.water_dagen_zomer || v.water_dagen_winter ? `<dt>Water</dt><dd>Ongeveer om de ${esc(v.water_dagen_zomer)} dagen in de zomer, om de ${esc(v.water_dagen_winter)} dagen in de winter. ${esc(v.water)}</dd>` : row('Water', v.water)}
+      ${row('Licht', v.licht)}${row('Luchtvochtigheid', v.luchtvochtigheid)}${row('Temperatuur', v.temperatuur)}
+      ${row('Voeding', v.voeding)}${row('Verpotten', v.verpotten)}
+    </dl>
+    ${v.extra?.length ? `<ul class="ptips">${v.extra.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${r.giftig ? `<h4>Kinderen en huisdieren <span class="pstatus ${tox[r.giftig.niveau] || ''}">${esc(r.giftig.niveau)}</span></h4><p>${esc(r.giftig.uitleg)}</p>` : ''}
+    <p class="hint small">Dit advies is gemaakt door AI op basis van de foto’s. Twijfel je bij een zieke plant, vraag het dan ook even bij een tuincentrum.</p>`;
+}
+
+// ---------- Scannen ----------
+
+function scanSheet(plantId = null) {
+  const plants = plantList();
+  let target = plantId ? store.get(plantId) : null;
+  const photos = [];
+  const d = target?.data || {};
+  const opt = (arr, v) => arr.map((x) => (Array.isArray(x) ? x : [x, x || 'Weet ik niet']));
+  const dlg = sheet({
+    title: target ? `${d.name} scannen` : 'Plant scannen',
+    saveLabel: 'Scan',
+    body: `
+      <div class="photo-pick">
+        <label class="pill"><input type="file" accept="image/*" multiple hidden data-photos>${icons.camera} Foto maken of kiezen</label>
+        <div class="previews" data-previews></div>
+        <p class="hint">Maak een foto van de hele plant, en eventueel een close-up van gele bladeren, vlekken of beestjes (max. 3).</p>
+      </div>
+      ${!plantId && plants.length ? `<label>Welke plant?${select('plant', [['', 'Een nieuwe plant'], ...plants.map((p) => [p.id, `${p.data.name}${p.data.room ? ` (${p.data.room})` : ''}`])], '')}</label>` : ''}
+      <label>Naam <span class="hint">(optioneel)</span><input name="naam" value="${esc(d.name)}" placeholder="bijv. Monstera of ‘de grote bij de bank’"></label>
+      <label>Waar staat hij?<input name="kamer" value="${esc(d.room)}" list="plant-rooms" placeholder="bijv. Woonkamer, Slaapkamer"></label>
+      <datalist id="plant-rooms">${rooms().map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
+      <label>Hoeveel licht?${select('licht', P.LIGHT, d.light || '')}</label>
+      <label>Raam op het${select('raam', opt(P.WINDOW), d.window || '')}</label>
+      <label>Afstand tot het raam${select('afstand', opt(P.DISTANCE), d.distance || '')}</label>
+      <label>Hoe vaak krijgt hij nu water? <span class="hint">(optioneel)</span><input name="water" placeholder="bijv. 1× per week een glas"></label>
+      <label>Wat valt je op? <span class="hint">(optioneel)</span><textarea name="opmerking" rows="3" placeholder="bijv. gele bladeren onderaan, witte pluisjes, slappe stengels…"></textarea></label>
+      <p class="hint error" data-scanerror hidden></p>`,
+    onSave: (v, form) => {
+      const err = form.querySelector('[data-scanerror]');
+      const fail = (m) => { err.textContent = m; err.hidden = false; };
+      if (!photos.length) { fail('Voeg eerst een foto toe.'); return false; }
+      if (!store.cloud) { fail('De plantenscan werkt alleen als de app aan Supabase gekoppeld is.'); return false; }
+      const btn = form.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Bezig…';
+      err.hidden = true;
+      form.classList.add('busy');
+      const status = document.createElement('p');
+      status.className = 'scanning';
+      status.innerHTML = '<span class="spinner"></span> De plantendokter kijkt… dit duurt 10 tot 30 seconden.';
+      form.querySelector('.fields').prepend(status);
+      (async () => {
+        try {
+          const chosen = v.plant ? store.get(v.plant) : target;
+          const images = await Promise.all(photos.map((f) => P.shrinkImage(f)));
+          const report = await P.scan(store, {
+            images, naam: v.naam, kamer: v.kamer, licht: v.licht, raam: v.raam, afstand: v.afstand,
+            water: v.water, opmerking: v.opmerking, vorige: P.previousSummary(chosen),
+          });
+          const thumb = await P.thumbnail(images[0]);
+          dlg.close(); dlg.remove();
+          resultSheet({ report, thumb, values: v, plantId: chosen?.id || null });
+        } catch (ex) {
+          status.remove();
+          form.classList.remove('busy');
+          btn.disabled = false; btn.textContent = 'Scan';
+          fail(ex.message || String(ex));
+        }
+      })();
+      return false;
+    },
+  });
+  const input = $('[data-photos]', dlg);
+  const previews = $('[data-previews]', dlg);
+  const draw = () => {
+    previews.innerHTML = photos.map((f, i) => `<span class="preview"><img src="${URL.createObjectURL(f)}" alt=""><button type="button" data-rm="${i}" aria-label="Verwijder foto">${icons.x}</button></span>`).join('');
+  };
+  input.onchange = () => {
+    for (const f of input.files) if (photos.length < 3) photos.push(f);
+    if (input.files.length + photos.length > 3 && photos.length === 3) toast('Maximaal 3 foto’s');
+    input.value = '';
+    draw();
+  };
+  previews.onclick = (e) => {
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { photos.splice(+rm.dataset.rm, 1); draw(); }
+  };
+  const pick = $('select[name=plant]', dlg);
+  if (pick) pick.onchange = () => {
+    target = pick.value ? store.get(pick.value) : null;
+    const t = target?.data || {};
+    const f = $('form', dlg);
+    f.naam.value = t.name || ''; f.kamer.value = t.room || ''; f.licht.value = t.light || '';
+    f.raam.value = t.window || ''; f.afstand.value = t.distance || '';
+  };
+}
+
+function resultSheet({ report, thumb, values: v, plantId }) {
+  const cur = plantId ? store.get(plantId) : null;
+  const ok = report.is_plant !== false;
+  const dlg = sheet({
+    title: ok ? (report.soort?.naam || 'Resultaat') : 'Geen plant gevonden',
+    saveLabel: ok ? (cur ? 'Bewaar scan' : 'Bewaar plant') : 'Opnieuw',
+    body: `<img class="pphoto" src="${esc(thumb)}" alt="">${reportHtml(report)}
+      ${ok ? `<div class="psave">
+        <label>Naam<input name="name" value="${esc(v.naam || cur?.data.name || report.soort?.naam || '')}" required></label>
+        <label>Laatst water gegeven<input type="date" name="lastWatered" value="${esc(cur?.data.lastWatered || D.today())}" max="${D.today()}"></label>
+        ${cur ? '' : '<p class="hint">De app herinnert jullie aan water geven op basis van dit advies. Dat kun je later aanpassen.</p>'}
+      </div>` : ''}`,
+    onSave: (f) => {
+      if (!ok) { setTimeout(() => scanSheet(plantId), 50); return; }
+      const scanEntry = { at: new Date().toISOString(), by: device.me || '', thumb, note: v.opmerking || '', report };
+      const prev = cur?.data || {};
+      const data = {
+        ...prev,
+        name: f.name.trim() || report.soort?.naam || 'Plant',
+        species: report.soort?.naam || '', latin: report.soort?.latijn || '',
+        room: v.kamer.trim(), light: v.licht, window: v.raam, distance: v.afstand,
+        photo: thumb, status: report.gezondheid?.status || '',
+        waterSummer: report.verzorging?.water_dagen_zomer || prev.waterSummer || 0,
+        waterWinter: report.verzorging?.water_dagen_winter || prev.waterWinter || 0,
+        lastWatered: f.lastWatered || prev.lastWatered || '',
+        recheck: report.opnieuw_kijken_dagen ? D.addDays(D.today(), Math.max(3, Math.min(180, report.opnieuw_kijken_dagen))) : '',
+        // Bewaar de laatste 4 scans (met kleine foto) voor de geschiedenis.
+        scans: [scanEntry, ...(prev.scans || [])].slice(0, 4),
+        created: prev.created || new Date().toISOString(),
+      };
+      if (cur) store.put('plant', data, cur.id); else store.put('plant', data);
+      toast(cur ? 'Scan bewaard' : `${data.name} toegevoegd aan jullie planten`);
+      if (current !== 'planten') go('planten');
+    },
+  });
+  // Begin bovenaan het rapport, niet bij het naamveld.
+  dlg.querySelector('.fields input')?.blur();
+  dlg.scrollTop = 0;
+}
+
+// ---------- Plant bekijken en bewerken ----------
+
+function plantSheet(id) {
+  const p = store.get(id);
+  if (!p) return;
+  const d = p.data;
+  const [last, ...older] = d.scans || [];
+  const every = P.waterEvery(p);
+  const next = P.nextWater(p);
+  const dlg = sheet({
+    title: d.name,
+    saveLabel: 'Klaar',
+    body: `
+      ${d.photo ? `<img class="pphoto" src="${esc(d.photo)}" alt="">` : ''}
+      <div class="pmeta">
+        ${d.room ? `<p>📍 ${esc(d.room)}${d.light ? ` · ${esc(lightLabel(d.light).toLowerCase())}` : ''}${d.window ? ` · raam op het ${esc(d.window)}` : ''}</p>` : ''}
+        ${every ? `<p>💧 Om de ${every} dagen water${d.waterCustom ? ' (eigen schema)' : ` (${D.today().slice(5, 7) >= '04' && D.today().slice(5, 7) <= '09' ? 'zomer' : 'winter'}schema)`}.
+          ${d.lastWatered ? `Laatst: ${esc(D.dayLabel(d.lastWatered).toLowerCase())}${d.lastWateredBy ? ` door ${esc(d.lastWateredBy)}` : ''}.` : ''}
+          ${next ? `<b>Volgende keer: ${esc(D.dayLabel(next).toLowerCase())}.</b>` : ''}</p>` : ''}
+        ${d.recheck ? `<p>🔍 Nieuwe scan ${d.recheck <= D.today() ? '<b>aangeraden</b>' : `rond ${esc(D.dayLabel(d.recheck, false).toLowerCase())}`}</p>` : ''}
+      </div>
+      <div class="buttons">
+        <button type="button" class="pill" data-p-water>${icons.drop} Water gegeven</button>
+        <button type="button" class="pill" data-p-scan>${icons.camera} Opnieuw scannen</button>
+        <button type="button" class="pill ghost-neutral" data-p-edit>Bewerk</button>
+      </div>
+      ${last ? `<h4 class="psection">Laatste scan · ${esc(D.dayLabel(last.at.slice(0, 10)).toLowerCase())}${last.by ? ` door ${esc(last.by)}` : ''}</h4>
+        ${last.note ? `<p class="hint">Jullie vraag: ${esc(last.note)}</p>` : ''}${reportHtml(last.report)}` : '<p class="hint">Nog niet gescand.</p>'}
+      ${older.length ? `<h4 class="psection">Eerdere scans</h4>${older.map((s) => `<details class="pold">
+        <summary><img src="${esc(s.thumb)}" alt=""> ${esc(D.dayLabel(s.at.slice(0, 10)).toLowerCase())} ${statusTag(s.report?.gezondheid?.status)}</summary>
+        ${reportHtml(s.report)}</details>`).join('')}` : ''}`,
+    onSave: () => {},
+    onDelete: () => {
+      store.remove(id);
+      toast(`${d.name} verwijderd`, () => store.put('plant', d, id));
+    },
+  });
+  const close = () => { dlg.close(); dlg.remove(); };
+  $('[data-p-water]', dlg).onclick = () => { close(); waterPlant(id); };
+  $('[data-p-scan]', dlg).onclick = () => { close(); scanSheet(id); };
+  $('[data-p-edit]', dlg).onclick = () => { close(); editPlant(id); };
+}
+
+function editPlant(id) {
+  const p = store.get(id);
+  const d = p.data;
+  const opt = (arr) => arr.map((x) => [x, x || 'Weet ik niet']);
+  sheet({
+    title: 'Plant bewerken',
+    body: `<label>Naam<input name="name" value="${esc(d.name)}" required></label>
+      <label>Waar staat hij?<input name="room" value="${esc(d.room)}" list="plant-rooms"></label>
+      <datalist id="plant-rooms">${rooms().map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
+      <label>Hoeveel licht?${select('light', P.LIGHT, d.light || '')}</label>
+      <label>Raam op het${select('window', opt(P.WINDOW), d.window || '')}</label>
+      <label>Afstand tot het raam${select('distance', opt(P.DISTANCE), d.distance || '')}</label>
+      <label>Om de hoeveel dagen water?<input type="number" name="waterCustom" min="1" max="90" inputmode="numeric" value="${esc(d.waterCustom || '')}" placeholder="Advies: ${esc(d.waterSummer || '?')} (zomer) / ${esc(d.waterWinter || '?')} (winter)"></label>
+      <p class="hint">Laat leeg om het advies van de scan te volgen (in de winter vaak minder water).</p>
+      <label>Laatst water gegeven<input type="date" name="lastWatered" value="${esc(d.lastWatered)}" max="${D.today()}"></label>`,
+    onSave: (v) => store.update(id, {
+      name: v.name.trim() || d.name, room: v.room.trim(), light: v.light, window: v.window, distance: v.distance,
+      waterCustom: v.waterCustom ? Math.max(1, +v.waterCustom) : '', lastWatered: v.lastWatered,
+    }),
+  });
+}
+
+const PlantView = {
+  title: 'Planten', icon: icons.leaf,
+  mount(el) {
+    el.innerHTML = `<div class="toolbar"><button class="pill" data-scan>${icons.camera} Plant scannen</button></div><div data-region></div>`;
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-scan]')) return scanSheet(null);
+      const w = e.target.closest('[data-water]');
+      if (w) { w.closest('.row').classList.add('done'); return setTimeout(() => waterPlant(w.dataset.water), 250); }
+      const r = e.target.closest('[data-plant]');
+      if (r) plantSheet(r.dataset.plant);
+    });
+  },
+  update(el) {
+    const all = plantList();
+    if (!all.length) {
+      $('[data-region]', el).innerHTML = `<div class="empty pempty">${icons.leaf}
+        <p><b>Nog geen planten</b></p>
+        <p>Maak een foto van een kamerplant. De app herkent de soort, kijkt of hij gezond is (gele bladeren, schimmel, beestjes), of de plek goed is, en houdt bij wanneer hij water nodig heeft.</p></div>`;
+      return;
+    }
+    const thirsty = thirstyPlants();
+    const byRoom = new Map();
+    for (const p of all.filter((x) => !thirsty.includes(x))) {
+      const k = p.data.room || 'Overig';
+      if (!byRoom.has(k)) byRoom.set(k, []);
+      byRoom.get(k).push(p);
+    }
+    const block = (title, list, cls = '') => `<section class="group ${cls}"><h3>${esc(title)} · ${list.length}</h3><ul class="list">${list.map(plantRow).join('')}</ul></section>`;
+    $('[data-region]', el).innerHTML = (thirsty.length ? block('Water nodig', thirsty, 'water') : '')
+      + [...byRoom].map(([room, list]) => block(room, list)).join('');
+  },
+};
+
+// =====================================================================
 // Meer / instellingen
 // =====================================================================
 
@@ -1094,6 +1397,10 @@ const WallView = {
     bindChores(el);
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-exit]')) { device.wall = false; go('boodschappen'); }
+      const w = e.target.closest('[data-water]');
+      if (w) { w.closest('.row').classList.add('done'); setTimeout(() => waterPlant(w.dataset.water), 250); return; }
+      const pl = e.target.closest('[data-plant]');
+      if (pl) plantSheet(pl.dataset.plant);
       if (e.target.closest('[data-new-event]')) editEvent(null);
       const r = e.target.closest('[data-event]');
       if (r) editEvent(r.dataset.event);
@@ -1114,7 +1421,10 @@ const WallView = {
     const g = choreGroups();
     const tomorrow = g.week.filter((c) => c.data.due === D.addDays(D.today(), 1));
     const sect = (t, l, cls = '') => (l.length ? `<section class="group ${cls}"><h3>${t}</h3><ul class="list">${l.map(choreRow).join('')}</ul></section>` : '');
-    $('[data-chores]', el).innerHTML = (sect('Te laat', g.late, 'late') + sect('Vandaag', g.today) + sect('Morgen', tomorrow))
+    const thirsty = thirstyPlants();
+    $('[data-chores]', el).innerHTML = (sect('Te laat', g.late, 'late') + sect('Vandaag', g.today)
+      + (thirsty.length ? `<section class="group water"><h3>🪴 Planten water geven</h3><ul class="list">${thirsty.map(plantRow).join('')}</ul></section>` : '')
+      + sect('Morgen', tomorrow))
       || '<p class="empty">Niets te doen vandaag. ✨</p>';
     const { todo, done } = shopItems();
     $('#shop-history', el).innerHTML = suggestions().map((s) => `<option value="${esc(s.name)}">`).join('');
@@ -1127,7 +1437,7 @@ const WallView = {
 // Navigatie
 // =====================================================================
 
-const views = { boodschappen: ShopView, menu: MenuView, agenda: AgendaView, taken: ChoreView, meer: MoreView, muur: WallView };
+const views = { boodschappen: ShopView, menu: MenuView, agenda: AgendaView, taken: ChoreView, planten: PlantView, meer: MoreView, muur: WallView };
 let current;
 let viewEl;
 
@@ -1141,8 +1451,8 @@ function go(name) {
   app.innerHTML = wall ? '<main class="view wallview"></main>' : `
     <header class="top"><h1>${esc(views[name].title)}</h1><span class="dot" data-status title="Synchronisatie"></span></header>
     <main class="view"></main>
-    <nav class="tabs">${['boodschappen', 'menu', 'agenda', 'taken', 'meer'].map((k) => `
-      <button class="${k === name ? 'on' : ''}" data-go="${k}">${views[k].icon}<span>${esc(views[k].tab || views[k].title)}</span>${k === 'boodschappen' || k === 'taken' ? `<b class="badge" data-badge="${k}"></b>` : ''}</button>`).join('')}
+    <nav class="tabs">${['boodschappen', 'menu', 'agenda', 'taken', 'planten', 'meer'].map((k) => `
+      <button class="${k === name ? 'on' : ''}" data-go="${k}">${views[k].icon}<span>${esc(views[k].tab || views[k].title)}</span>${k === 'boodschappen' || k === 'taken' || k === 'planten' ? `<b class="badge" data-badge="${k}"></b>` : ''}</button>`).join('')}
     </nav>`;
   viewEl = $('.view', app);
   views[name].mount(viewEl);
@@ -1161,6 +1471,7 @@ function render() {
   const set = (k, n) => { const b = $(`[data-badge=${k}]`, app); if (b) { b.textContent = n || ''; b.hidden = !n; } };
   set('boodschappen', shopN);
   set('taken', choreN);
+  set('planten', thirstyPlants().length);
 }
 
 app.addEventListener('click', (e) => {

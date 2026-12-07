@@ -1,6 +1,6 @@
 # Thuis
 
-Een app voor het huishouden, voor iPhone en iPad: **boodschappenlijst**, **gedeelde agenda** en **huishoudtaken**,
+Een app voor het huishouden, voor iPhone en iPad: **boodschappenlijst**, **gedeelde agenda**, **huishoudtaken** en **planten**,
 plus een **muurscherm** voor een iPad aan de muur. Alles wat de een toevoegt of afvinkt, ziet de ander meteen.
 
 De app is een web-app die je op je beginscherm zet. Je hebt geen App Store, Mac of ontwikkelaarsaccount nodig.
@@ -19,6 +19,11 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
   Ze kunnen elke week, maand of jaar terugkomen, handig voor verjaardagen.
 - **Taken**: eenmalig of terugkerend (dagelijks, wekelijks, om de week, maandelijks). Afgevinkte terugkerende taken
   schuiven automatisch door naar de volgende keer. Je kunt filteren per persoon.
+- **Planten**: maak een foto van een kamerplant (eventueel met een close-up van een probleem). De app herkent de soort,
+  ziet gele of bruine bladeren, schimmel en beestjes, legt uit wat de oorzaak is en wat je kunt doen, beoordeelt of de plek
+  goed is (licht, raam, afstand) en zegt of de plant giftig is voor kinderen en huisdieren. Je krijgt een waterschema
+  (zomer en winter apart); planten die water nodig hebben staan bovenaan en op het muurscherm. Eerdere scans blijven bewaard,
+  zodat je ziet of het beter gaat.
 - **Mijn account**: koppel je eigen agenda's (iPhone/iCloud, Google, Outlook) via hun iCal-link; de afspraken
   verschijnen in de agenda en op het muurscherm (alleen-lezen, elk half uur ververst).
 - **Muurscherm**: een iPad-weergave met klok, wat jullie vandaag eten, agenda voor 7 dagen, taken voor vandaag en de boodschappenlijst.
@@ -43,6 +48,16 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    supabase functions deploy ics-proxy --no-verify-jwt --project-ref <jouw-project-ref>
    ```
    De functie controleert zelf of de aanvrager is ingelogd.
+
+7. **Plantenscan (optioneel)**: de scan gebruikt Claude van Anthropic om de foto's te bekijken.
+   Maak een API-sleutel aan op <https://console.anthropic.com> (Settings → API keys) en zet er wat tegoed op;
+   een scan kost ongeveer 1 tot 3 cent. Zet de sleutel als geheim in Supabase en zet de functie online:
+   ```sh
+   supabase secrets set ANTHROPIC_API_KEY=sk-ant-... --project-ref <jouw-project-ref>
+   supabase functions deploy plant-scan --no-verify-jwt --project-ref <jouw-project-ref>
+   ```
+   (Geheimen kun je ook invullen in het Supabase-dashboard onder **Edge Functions → Secrets**.)
+   Ook deze functie controleert zelf of de aanvrager is ingelogd; de sleutel komt nooit in de app.
 
 ### 2. App koppelen
 
@@ -98,4 +113,6 @@ python3 -m http.server 8000
 - `js/categories.js` deelt artikelen in en splitst geplakte lijsten; `js/recipes.js` bevat de ingebouwde recepten;
   `js/ical.js` leest agenda's (inclusief herhalingen en tijdzones).
 - `supabase/functions/ics-proxy` is de serverfunctie die agenda-links ophaalt.
+- `js/plants.js` verkleint foto's en berekent het waterschema; `supabase/functions/plant-scan` stuurt de foto's naar Claude
+  en geeft een vast rapport terug (soort, gezondheid, problemen, plek, verzorging, giftigheid).
 - `js/vendor/supabase.js` is de officiële supabase-js-bundel (v2.119.2), zodat de app niet afhankelijk is van een CDN.
