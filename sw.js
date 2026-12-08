@@ -2,7 +2,7 @@
 const CACHE = 'thuis-v3';
 const SHELL = [
   './', './index.html', './app.css', './manifest.webmanifest',
-  './js/app.js', './js/store.js', './js/dates.js', './js/categories.js', './js/recipes.js', './js/ical.js', './js/steps.js', './js/plants.js', './js/version.js', './js/config.js', './js/vendor/supabase.js',
+  './js/app.js', './js/store.js', './js/dates.js', './js/categories.js', './js/recipes.js', './js/ical.js', './js/steps.js', './js/plants.js', './js/baby.js', './js/version.js', './js/config.js', './js/vendor/supabase.js',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
 ];
 

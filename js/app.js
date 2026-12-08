@@ -6,6 +6,7 @@ import * as ICS from './ical.js';
 import { STEPS } from './steps.js';
 import { VERSION, BUILD, BUILD_DATE } from './version.js';
 import * as P from './plants.js';
+import * as B from './baby.js';
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -55,6 +56,8 @@ const icons = {
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   drop: '<svg viewBox="0 0 24 24"><path d="M12 3.5c3 3.6 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0c0-3.4 2.5-6.4 5.5-10Z"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
+  baby: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 5.5c-.2-1.7 1.2-2.8 2.6-2.2"/><path d="M9.4 12.3v.2M14.6 12.3v.2"/><path d="M9.8 15.7c1.3 1.1 3.1 1.1 4.4 0"/></svg>',
+  pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></svg>',
 };
 const catSelect = (name, value) => select(name, CATEGORIES.map((c) => [c.id, `${c.icon} ${c.name}`]), value);
 
@@ -354,6 +357,10 @@ function agendaDays(from, to) {
     if (!map.has(ev.data.date)) map.set(ev.data.date, []);
     map.get(ev.data.date).push(ev);
   }
+  for (const ev of leapEvents(from, to)) {
+    if (!map.has(ev.data.date)) map.set(ev.data.date, []);
+    map.get(ev.data.date).push(ev);
+  }
   for (const list of map.values()) list.sort((a, b) => (a.data.time || '').localeCompare(b.data.time || ''));
   return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
@@ -374,6 +381,7 @@ function showExternal(ev) {
 
 function editEvent(id, presetDate) {
   if (id && id.startsWith('ext:')) { const ev = extById.get(id); if (ev) showExternal(ev); return; }
+  if (id && id.startsWith('leap:')) { leapSheet(+id.slice(5)); return; }
   const ev = id ? store.get(id) : null;
   const d = ev?.data || { date: presetDate || D.today(), repeat: 'none', who: '' };
   sheet({
@@ -402,9 +410,9 @@ function editEvent(id, presetDate) {
 function eventRow(ev) {
   const d = ev.data;
   const time = d.time ? `${d.time}${d.end ? `–${d.end}` : ''}` : 'Hele dag';
-  return `<li class="row event ${whoClass(d.who)} ${ev.ext ? 'ext' : ''}">
+  return `<li class="row event ${whoClass(d.who)} ${ev.ext ? 'ext' : ''} ${ev.leapEv ? 'leapev' : ''}">
     <button class="row-main" data-event="${ev.id}">
-      <span class="time">${esc(time)}${ev.ext ? ` · ${esc(ev.cal.data.name)}` : ''}</span>
+      <span class="time">${ev.leapEv ? '👶 Baby' : esc(time)}${ev.ext ? ` · ${esc(ev.cal.data.name)}` : ''}</span>
       <span class="title">${esc(d.title)}${d.repeat && d.repeat !== 'none' ? `<i class="mini">${icons.repeat}</i>` : ''}</span>
       ${d.note ? `<span class="sub">${esc(d.note)}</span>` : ''}
     </button>
@@ -1190,6 +1198,473 @@ const PlantView = {
 };
 
 // =====================================================================
+// Baby: sprongen, dagboek, groei en slaap
+// =====================================================================
+
+const baby = () => store.get('baby')?.data || null;
+const babyName = () => baby()?.name || 'jullie baby';
+const shortDate = (s) => new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short' }).format(D.parse(s));
+const fullDate = (s) => new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }).format(D.parse(s));
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : ''; };
+const nl = (n, digits = 1) => (n === '' || n == null ? '' : Number(n).toLocaleString('nl-NL', { maximumFractionDigits: digits }));
+let babyTab = localStorage.getItem('thuis.babytab') || 'sprongen';
+
+function babySetup() {
+  const b = baby() || {};
+  sheet({
+    title: store.get('baby') ? 'Gegevens baby' : 'Baby toevoegen',
+    body: `<label>Naam<input name="name" value="${esc(b.name)}" placeholder="bijv. Noor" required></label>
+      <label>Uitgerekende datum<input type="date" name="due" value="${esc(b.due)}" required></label>
+      <p class="hint">De sprongen worden gerekend vanaf de uitgerekende datum, niet de geboortedatum. Een baby die 2 weken te vroeg kwam, maakt de sprongen dus ongeveer 2 weken “later”.</p>
+      <label>Geboortedatum <span class="hint">(optioneel)</span><input type="date" name="birth" value="${esc(b.birth)}"></label>`,
+    onSave: (v) => {
+      store.put('baby', { ...b, name: v.name.trim(), due: v.due, birth: v.birth }, 'baby');
+      toast('Bewaard');
+    },
+  });
+}
+
+// ---------- Sprongen ----------
+
+function phaseHtml(b) {
+  const ph = B.phase(b.due);
+  if (ph.kind === 'leap') {
+    const l = ph.leap;
+    return `<div class="pbanner warn bphase">
+      <p>🌧️ <b>Nu in sprong ${l.n}: ${esc(l.name)}</b></p>
+      <div class="bprogress"><span style="width:${Math.round(Math.min(1, ph.progress) * 100)}%"></span></div>
+      <p class="hint">${ph.daysLeft > 0 ? `Nog ongeveer ${ph.daysLeft} ${ph.daysLeft === 1 ? 'dag' : 'dagen'}` : 'Bijna voorbij'}, tot ${esc(shortDate(l.end))}. Daarna wordt het meestal weer rustiger.</p>
+      <button class="pill" data-leap="${l.n}">Wat helpt nu?</button></div>`;
+  }
+  if (ph.kind === 'done') return '<p class="pbanner ok">☀️ Alle tien sprongen zijn voorbij. Wat een groei!</p>';
+  const soon = ph.daysTo <= 7;
+  return `<div class="pbanner ${soon ? 'warn' : 'ok'} bphase">
+    <p>${soon ? '⛅' : '☀️'} <b>${ph.kind === 'before' ? 'Nog geen sprong' : 'Rustige periode'}</b></p>
+    <p class="hint">Sprong ${ph.next.n} (${esc(ph.next.name)}) begint ${ph.daysTo === 0 ? 'vandaag' : ph.daysTo === 1 ? 'morgen' : `over ${ph.daysTo} dagen`}, rond ${esc(shortDate(ph.next.start))}.</p>
+    ${soon ? `<button class="pill ghost-neutral" data-leap="${ph.next.n}">Waar je op kunt letten</button>` : ''}</div>`;
+}
+
+function timelineSvg(b) {
+  const W = 80; const x = (w) => 8 + w * 4.9;
+  const now = D.diffDays(b.due, D.today()) / 7;
+  const months = [0, 3, 6, 9, 12, 15, 18];
+  return `<svg class="btimeline" viewBox="0 0 410 62" role="img" aria-label="Sprongen op een tijdlijn">
+    <rect x="${x(0)}" y="18" width="${x(W) - x(0)}" height="22" rx="11" class="bt-base"/>
+    ${B.LEAPS.map((l) => `<g class="bt-leap ${now >= l.from && now <= l.to ? 'now' : now > l.to ? 'past' : ''}" data-leap="${l.n}">
+      <rect x="${x(l.from)}" y="18" width="${x(l.to) - x(l.from)}" height="22" rx="6"/>
+      <text x="${(x(l.from) + x(l.to)) / 2}" y="33.5">${l.n}</text></g>`).join('')}
+    ${months.map((m) => `<text class="bt-month" x="${x(m * 4.345)}" y="58" ${m ? '' : 'text-anchor="start"'}>${m ? `${m} mnd` : 'start'}</text>`).join('')}
+    ${now >= 0 && now <= W ? `<g class="bt-now"><line x1="${x(now)}" x2="${x(now)}" y1="10" y2="46"/><text x="${x(now)}" y="8">nu</text></g>` : ''}
+  </svg>`;
+}
+
+function leapRow(l, skillsDone) {
+  const t = D.today();
+  const state = t > l.end ? 'past' : t >= l.start ? 'now' : 'next';
+  const label = { past: 'Voorbij', now: 'Nu', next: '' }[state];
+  const done = skillsDone[l.n] || 0;
+  return `<li class="row bleap ${state}">
+    <button class="row-main bleap-main" data-leap="${l.n}">
+      <span class="bnum">${l.n}</span>
+      <span class="ptext"><span class="title">${esc(l.name)}</span>
+      <span class="sub">${esc(shortDate(l.start))} – ${esc(shortDate(l.end))} · week ${Math.round(l.from)}–${Math.round(l.to)}${done ? ` · ${done}/${l.skills.length} geleerd` : ''}</span></span>
+    </button>
+    ${label ? `<span class="pstatus ${state === 'now' ? 'warn' : ''}">${label}</span>` : ''}
+  </li>`;
+}
+
+function leapSheet(n) {
+  const b = baby();
+  const l = B.leap(n);
+  if (!b || !l) return;
+  const { start, end } = B.leapDates(b.due, l);
+  const skillRow = (s, i) => {
+    const rec = store.get(B.skillId(n, i));
+    return `<label class="bskill"><input type="checkbox" data-skill="${i}" ${rec ? 'checked' : ''}>
+      <span>${esc(s)}${rec ? `<small>${esc(shortDate(rec.data.date))}${rec.data.by ? ` · ${esc(rec.data.by)}` : ''}</small>` : ''}</span></label>`;
+  };
+  const dlg = sheet({
+    title: `Sprong ${n}`,
+    saveLabel: 'Klaar',
+    body: `<h3 class="sheet-title">${esc(l.name)}</h3>
+      <p class="hint">Ongeveer ${esc(fullDate(start))} tot ${esc(fullDate(end))} · week ${Math.round(l.from)} tot ${Math.round(l.to)} na de uitgerekende datum</p>
+      <h4>Wat er verandert</h4><p>${esc(l.world)}</p>
+      <h4>Hoe je het kunt merken</h4>
+      <ul class="ptips">${l.signs.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
+      <p class="hint">Bij elke sprong kun je ook dit zien: ${esc(B.SIGNS_GENERAL.join(', ').toLowerCase())}. Na de onrustige periode komt er bijna altijd iets nieuws bij.</p>
+      <h4>Nieuwe dingen die ${esc(b.name || 'je baby')} kan gaan doen</h4>
+      <div class="bskills" data-skills>${l.skills.map(skillRow).join('')}</div>
+      <p class="hint">Vink aan wat je ziet; het komt met de datum in het dagboek. Niet alles komt precies in deze sprong, en dat is normaal.</p>
+      <h4>Samen spelen</h4>
+      <ul class="ptips">${l.play.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
+      <h4>Tip</h4><p>${esc(l.tip)}</p>
+      <button type="button" class="pill ghost-neutral" data-add-log>${icons.plus} Herinnering toevoegen</button>
+      <p class="hint small">De sprongen zijn een hulpmiddel om onrustige weken te herkennen, geen vaste regel. Maak je je zorgen over de ontwikkeling, vraag het dan op het consultatiebureau.</p>`,
+    onSave: () => {},
+  });
+  $('[data-skills]', dlg).onchange = (e) => {
+    const i = +e.target.dataset.skill;
+    const id = B.skillId(n, i);
+    if (e.target.checked) store.put('babyskill', { leap: n, i, text: l.skills[i], date: D.today(), by: device.me || '' }, id);
+    else store.remove(id);
+    e.target.closest('.bskill').outerHTML = skillRow(l.skills[i], i);
+  };
+  $('[data-add-log]', dlg).onclick = () => { dlg.close(); dlg.remove(); logSheet(null); };
+}
+
+function skillSheet(id) {
+  const s = store.get(id);
+  if (!s) return;
+  sheet({
+    title: 'Geleerd',
+    body: `<h3 class="sheet-title">${esc(s.data.text)}</h3>
+      <p class="hint">Sprong ${esc(s.data.leap)}: ${esc(B.leap(s.data.leap)?.name)}</p>
+      <label>Wanneer zagen jullie het voor het eerst?<input type="date" name="date" value="${esc(s.data.date)}" max="${D.today()}" required></label>
+      <label>Notitie <span class="hint">(optioneel)</span><textarea name="note" rows="2">${esc(s.data.note)}</textarea></label>`,
+    onSave: (v) => store.update(id, { date: v.date, note: v.note.trim() }),
+    onDelete: () => { store.remove(id); toast('Weggehaald', () => store.put('babyskill', s.data, id)); },
+  });
+}
+
+// ---------- Dagboek ----------
+
+function logSheet(id) {
+  const rec = id ? store.get(id) : null;
+  const d = rec?.data || { date: D.today() };
+  let photo = d.photo || '';
+  const dlg = sheet({
+    title: rec ? 'Herinnering' : 'Nieuwe herinnering',
+    body: `<label>Datum<input type="date" name="date" value="${esc(d.date)}" max="${D.today()}" required></label>
+      <label>Wat gebeurde er?<textarea name="text" rows="4" required placeholder="bijv. Voor het eerst hardop gelachen om de hond">${esc(d.text)}</textarea></label>
+      <div class="photo-pick">
+        <label class="pill ghost-neutral"><input type="file" accept="image/*" hidden data-photo>${icons.camera} ${photo ? 'Andere foto' : 'Foto toevoegen'}</label>
+        <div class="previews" data-preview>${photo ? `<span class="preview"><img src="${esc(photo)}" alt=""><button type="button" data-rm aria-label="Verwijder foto">${icons.x}</button></span>` : ''}</div>
+      </div>`,
+    onSave: (v) => {
+      const b = baby();
+      const l = b ? B.leapOn(b.due, v.date) : null;
+      const data = { ...d, date: v.date, text: v.text.trim(), photo, leap: l?.n || '', by: d.by ?? (device.me || '') };
+      if (rec) store.put('babylog', data, id); else store.put('babylog', data);
+      if (!rec) toast('Toegevoegd aan het dagboek');
+    },
+    onDelete: rec ? () => { store.remove(id); toast('Herinnering verwijderd', () => store.put('babylog', d, id)); } : null,
+  });
+  const prev = $('[data-preview]', dlg);
+  const draw = () => {
+    prev.innerHTML = photo ? `<span class="preview"><img src="${esc(photo)}" alt=""><button type="button" data-rm aria-label="Verwijder foto">${icons.x}</button></span>` : '';
+  };
+  $('[data-photo]', dlg).onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try { photo = await P.shrinkImage(f, 560, 0.72); draw(); } catch (ex) { toast(ex.message); }
+    e.target.value = '';
+  };
+  prev.onclick = (e) => { if (e.target.closest('[data-rm]')) { photo = ''; draw(); } };
+}
+
+function diaryEntries() {
+  const logs = store.all('babylog').map((r) => ({ id: r.id, type: 'log', date: r.data.date, d: r.data }));
+  const skills = store.all('babyskill').map((r) => ({ id: r.id, type: 'skill', date: r.data.date, d: r.data }));
+  return [...logs, ...skills].sort((a, b) => b.date.localeCompare(a.date) || (a.type === 'log' ? -1 : 1));
+}
+
+function diaryRow(e) {
+  const d = e.d;
+  if (e.type === 'skill') {
+    return `<li class="row"><button class="row-main plant-main" data-skillrec="${e.id}">
+      <span class="pthumb none bstar">★</span>
+      <span class="ptext"><span class="title">${esc(d.text)}</span><span class="sub">${esc(shortDate(d.date))} · sprong ${esc(d.leap)}${d.by ? ` · ${esc(d.by)}` : ''}${d.note ? ` · ${esc(d.note)}` : ''}</span></span>
+    </button></li>`;
+  }
+  return `<li class="row"><button class="row-main plant-main" data-log="${e.id}">
+    ${d.photo ? `<img class="pthumb" src="${esc(d.photo)}" alt="">` : `<span class="pthumb none">${icons.pen}</span>`}
+    <span class="ptext"><span class="title">${esc(d.text)}</span><span class="sub">${esc(shortDate(d.date))}${d.leap ? ` · rond sprong ${esc(d.leap)}` : ''}${d.by ? ` · ${esc(d.by)}` : ''}</span></span>
+  </button></li>`;
+}
+
+function diaryHtml() {
+  const all = diaryEntries();
+  const head = `<div class="toolbar"><button class="pill" data-new-log>${icons.plus} Herinnering</button>
+    ${all.length ? `<button class="pill ghost-neutral" data-print>Afdrukken of PDF</button>` : ''}</div>`;
+  if (!all.length) return `${head}<p class="empty">Nog niets in het dagboek. Voeg een herinnering toe, of vink bij een sprong aan wat ${esc(babyName())} al kan.</p>`;
+  const fmt = new Intl.DateTimeFormat('nl-NL', { month: 'long', year: 'numeric' });
+  const groups = new Map();
+  for (const e of all) {
+    const k = e.date.slice(0, 7);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(e);
+  }
+  return head + [...groups].map(([k, list]) => `<section class="group"><h3>${esc(fmt.format(D.parse(`${k}-01`)))}</h3>
+    <ul class="list">${list.map(diaryRow).join('')}</ul></section>`).join('');
+}
+
+function printDiary() {
+  const b = baby() || {};
+  const all = diaryEntries().reverse();
+  const div = document.createElement('div');
+  div.id = 'print';
+  div.innerHTML = `<h1>Dagboek van ${esc(b.name || 'onze baby')}</h1>
+    <p class="hint">${b.birth ? `Geboren op ${esc(fullDate(b.birth))}` : `Uitgerekend op ${esc(fullDate(b.due))}`}</p>
+    ${all.map((e) => `<div class="pentry">
+      <p class="pdate">${esc(fullDate(e.date))}${e.d.leap ? ` · sprong ${esc(e.d.leap)}` : ''}</p>
+      ${e.type === 'skill' ? `<p><b>★ ${esc(e.d.text)}</b>${e.d.note ? ` — ${esc(e.d.note)}` : ''}</p>` : `<p>${esc(e.d.text)}</p>${e.d.photo ? `<img src="${esc(e.d.photo)}" alt="">` : ''}`}
+    </div>`).join('')}`;
+  document.body.append(div);
+  const done = () => { div.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 150);
+}
+
+// ---------- Groei ----------
+
+function growthSheet(id) {
+  const rec = id ? store.get(id) : null;
+  const d = rec?.data || { date: D.today() };
+  sheet({
+    title: rec ? 'Meting' : 'Nieuwe meting',
+    body: `<label>Datum<input type="date" name="date" value="${esc(d.date)}" max="${D.today()}" required></label>
+      <label>Gewicht in kg<input name="weight" inputmode="decimal" value="${esc(nl(d.weight, 3))}" placeholder="bijv. 4,25"></label>
+      <label>Lengte in cm<input name="length" inputmode="decimal" value="${esc(nl(d.length))}" placeholder="bijv. 56,5"></label>
+      <label>Hoofdomtrek in cm <span class="hint">(optioneel)</span><input name="head" inputmode="decimal" value="${esc(nl(d.head))}"></label>
+      <p class="hint error" data-err hidden>Vul minstens het gewicht of de lengte in.</p>`,
+    onSave: (v, form) => {
+      let weight = num(v.weight);
+      if (weight > 50) weight = Math.round(weight) / 1000; // in grammen ingevuld
+      const data = { date: v.date, weight, length: num(v.length), head: num(v.head), by: d.by ?? (device.me || '') };
+      if (!data.weight && !data.length) { form.querySelector('[data-err]').hidden = false; return false; }
+      if (rec) store.put('babygrowth', data, id); else store.put('babygrowth', data);
+    },
+    onDelete: rec ? () => { store.remove(id); toast('Meting verwijderd', () => store.put('babygrowth', d, id)); } : null,
+  });
+}
+
+function growthChart(points, unit, label) {
+  if (points.length < 2) return '';
+  const W = 320; const H = 130; const pad = { l: 34, r: 10, t: 12, b: 22 };
+  const xs = points.map((p) => p.x); const ys = points.map((p) => p.y);
+  const x0 = Math.min(...xs); const x1 = Math.max(...xs) || 1;
+  let y0 = Math.min(...ys); let y1 = Math.max(...ys);
+  const span = (y1 - y0) || y1 * 0.1 || 1; y0 -= span * 0.12; y1 += span * 0.12;
+  const sx = (v) => pad.l + ((v - x0) / Math.max(1, x1 - x0)) * (W - pad.l - pad.r);
+  const sy = (v) => H - pad.b - ((v - y0) / (y1 - y0)) * (H - pad.t - pad.b);
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ');
+  const last = points[points.length - 1];
+  return `<figure class="bchart"><figcaption>${esc(label)} <b>${esc(nl(last.y, unit === 'kg' ? 2 : 1))} ${unit}</b></figcaption>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+      <line class="ax" x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}"/>
+      <text class="lbl" x="${pad.l - 6}" y="${sy(Math.max(...ys)) + 4}" text-anchor="end">${esc(nl(Math.max(...ys), 1))}</text>
+      <text class="lbl" x="${pad.l - 6}" y="${sy(Math.min(...ys)) + 4}" text-anchor="end">${esc(nl(Math.min(...ys), 1))}</text>
+      <text class="lbl" x="${sx(x0)}" y="${H - 6}">${esc(Math.round(x0))} wk</text>
+      <text class="lbl" x="${sx(x1)}" y="${H - 6}" text-anchor="end">${esc(Math.round(x1))} wk</text>
+      <path class="ln" d="${path}"/>
+      ${points.map((p) => `<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="3.5"/>`).join('')}
+    </svg></figure>`;
+}
+
+function growthHtml() {
+  const b = baby();
+  const from = b.birth || b.due;
+  const list = store.all('babygrowth').sort((a, c) => c.data.date.localeCompare(a.data.date));
+  const asc = [...list].reverse();
+  const weeks = (d) => D.diffDays(from, d) / 7;
+  const pts = (k) => asc.filter((r) => r.data[k]).map((r) => ({ x: weeks(r.data.date), y: +r.data[k] }));
+  const charts = growthChart(pts('weight'), 'kg', 'Gewicht') + growthChart(pts('length'), 'cm', 'Lengte') + growthChart(pts('head'), 'cm', 'Hoofdomtrek');
+  return `<div class="toolbar"><button class="pill" data-new-growth>${icons.plus} Meting</button></div>
+    ${charts ? `<div class="bcharts">${charts}</div>` : ''}
+    ${list.length ? `<section class="group"><h3>Metingen · ${list.length}</h3><ul class="list">${list.map((r) => {
+      const d = r.data;
+      const vals = [d.weight ? `${nl(d.weight, 3)} kg` : '', d.length ? `${nl(d.length)} cm` : '', d.head ? `hoofd ${nl(d.head)} cm` : ''].filter(Boolean).join(' · ');
+      return `<li class="row"><button class="row-main" data-growth="${r.id}"><span class="title">${esc(vals)}</span>
+        <span class="sub">${esc(fullDate(d.date))} · ${esc(B.ageLabel(from, d.date))}</span></button></li>`;
+    }).join('')}</ul></section>` : `<p class="empty">Nog geen metingen. Neem de gewichten en lengtes van het consultatiebureau over, dan zie je hier de groei.</p>`}
+    <p class="hint small">Het consultatiebureau vergelijkt de groei met landelijke groeicurves. Deze grafiek laat alleen jullie eigen metingen zien.</p>`;
+}
+
+// ---------- Slaap ----------
+
+const activeSleep = () => store.all('babysleep').find((s) => !s.data.end);
+
+function startSleep() {
+  if (activeSleep()) return;
+  store.put('babysleep', { start: new Date().toISOString(), end: '', by: device.me || '' });
+  toast(`${babyName()} slaapt. Slaap lekker!`);
+}
+function endSleep() {
+  const s = activeSleep();
+  if (!s) return;
+  const end = new Date().toISOString();
+  store.update(s.id, { end });
+  toast(`Wakker na ${B.durationLabel(B.minutesBetween(s.data.start, end))}`, () => store.update(s.id, { end: '' }));
+}
+
+const toLocalInput = (isoTime) => { const d = new Date(isoTime); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+
+function sleepSheet(id) {
+  const rec = id ? store.get(id) : null;
+  const now = new Date();
+  const d = rec?.data || { start: new Date(now - 60 * 60000).toISOString(), end: now.toISOString() };
+  sheet({
+    title: rec ? 'Slaap' : 'Slaap toevoegen',
+    body: `<label>Ging slapen<input type="datetime-local" name="start" value="${esc(toLocalInput(d.start))}" required></label>
+      <label>Werd wakker <span class="hint">(leeg = slaapt nog)</span><input type="datetime-local" name="end" value="${d.end ? esc(toLocalInput(d.end)) : ''}"></label>
+      <p class="hint error" data-err hidden>Wakker worden moet na het inslapen zijn.</p>`,
+    onSave: (v, form) => {
+      const start = new Date(v.start).toISOString();
+      const end = v.end ? new Date(v.end).toISOString() : '';
+      if (end && end <= start) { form.querySelector('[data-err]').hidden = false; return false; }
+      const data = { ...d, start, end, by: d.by ?? (device.me || '') };
+      if (rec) store.put('babysleep', data, id); else store.put('babysleep', data);
+    },
+    onDelete: rec ? () => { store.remove(id); toast('Verwijderd', () => store.put('babysleep', d, id)); } : null,
+  });
+}
+
+function sleepHtml() {
+  const b = baby();
+  const now = new Date().toISOString();
+  const act = activeSleep();
+  const sleeps = store.all('babysleep');
+  const today = sleeps.filter((s) => B.localDate(s.data.start) === D.today() || (s.data.end && B.localDate(s.data.end) === D.today()))
+    .sort((a, c) => c.data.start.localeCompare(a.data.start));
+  const week = B.sleepPerDay(sleeps, 7, now);
+  const max = Math.max(60, ...week.map((w) => w.min));
+  const ph = B.phase(b.due);
+  const timers = [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 uur'], [0, 'Blijft aan']];
+  const left = B.sound.endsAt ? Math.max(1, Math.round((B.sound.endsAt - Date.now()) / 60000)) : 0;
+  return `
+    <section class="card bsleep">
+      ${act ? `<p class="bbig">😴 ${esc(babyName())} slaapt sinds ${esc(B.clock(act.data.start))}</p>
+          <p class="hint">${esc(B.durationLabel(B.minutesBetween(act.data.start, now)))}${act.data.by ? ` · gestart door ${esc(act.data.by)}` : ''}</p>
+          <button class="pill big wide" data-wake>Wakker geworden</button>`
+        : `<p class="bbig">${esc(babyName())} is wakker</p>
+          <button class="pill big wide" data-sleep>Slaapt nu</button>`}
+      <button class="link small" data-add-sleep>Slaap achteraf toevoegen</button>
+      ${ph.kind === 'leap' ? `<p class="hint">🌧️ Tijdens sprong ${ph.leap.n} slapen veel baby’s onrustiger. Dat is tijdelijk.</p>` : ''}
+    </section>
+    ${today.length ? `<section class="group"><h3>Vandaag · ${esc(B.durationLabel(week[week.length - 1].min))}</h3><ul class="list">${today.map((s) => `
+      <li class="row"><button class="row-main" data-sleeprec="${s.id}"><span class="title">${esc(B.clock(s.data.start))} – ${s.data.end ? esc(B.clock(s.data.end)) : 'nu'}</span>
+      <span class="sub">${esc(B.durationLabel(B.minutesBetween(s.data.start, s.data.end || now)))}${s.data.end ? '' : ' · slaapt nog'}</span></button></li>`).join('')}</ul></section>` : ''}
+    ${sleeps.length ? `<section class="group"><h3>Afgelopen week</h3><div class="bbars">${week.map((w) => `
+      <div class="bbar"><span class="bbar-v">${w.min ? esc(B.durationLabel(w.min).replace(' min', 'm').replace(' u', 'u')) : ''}</span>
+      <span class="bbar-col"><span style="height:${Math.round((w.min / max) * 100)}%"></span></span>
+      <span class="bbar-d">${esc(new Intl.DateTimeFormat('nl-NL', { weekday: 'short' }).format(D.parse(w.day)))}</span></div>`).join('')}</div></section>` : ''}
+    <section class="card">
+      <h3>Slaapgeluiden</h3>
+      <div class="bsounds">${B.SOUNDS.map(([k, name, sub]) => `<button class="bsound ${B.sound.type === k ? 'on' : ''}" data-sound="${k}"><b>${esc(name)}</b><small>${esc(sub)}</small></button>`).join('')}</div>
+      <div class="two">
+        <label>Stopt na${select('timer', timers.map(([v, l]) => [String(v), l]), localStorage.getItem('thuis.soundtimer') || '30')}</label>
+        <label>Volume<input type="range" name="volume" min="0.05" max="1" step="0.05" value="${B.sound.volume}"></label>
+      </div>
+      ${B.sound.type ? `<p class="hint">Speelt ${left ? `nog ongeveer ${left} min` : 'tot je stopt'}.</p><button class="pill ghost" data-stop>Stop geluid</button>` : ''}
+      <p class="hint small">Op de iPhone hoor je niets als het geluid op stil staat (schakelaar aan de zijkant). Laat de app open met het scherm aan; in een vergrendelde telefoon stopt het geluid. Zet het niet te hard en niet vlak naast het hoofdje.</p>
+    </section>`;
+}
+
+// ---------- Overzicht ----------
+
+function leapsHtml() {
+  const b = baby();
+  const s = B.schedule(b.due);
+  const skillsDone = {};
+  for (const r of store.all('babyskill')) skillsDone[r.data.leap] = (skillsDone[r.data.leap] || 0) + 1;
+  const from = b.birth || b.due;
+  return `<section class="card bhero">
+      <div class="bhero-top"><div><h3>${esc(b.name || 'Baby')}</h3>
+        <p class="hint">${esc(B.ageLabel(from))}${D.today() >= b.due ? ` · week ${B.weekNumber(b.due)} na de uitgerekende datum` : ''}</p></div>
+        <button class="link small" data-baby-edit>Bewerk</button></div>
+      ${phaseHtml(b)}
+      ${timelineSvg(b)}
+    </section>
+    <section class="group"><h3>De tien sprongen</h3><ul class="list">${s.map((l) => leapRow(l, skillsDone)).join('')}</ul></section>
+    <p class="hint small">De weken zijn een richtlijn, gerekend vanaf de uitgerekende datum. Elke baby heeft een eigen tempo.</p>`;
+}
+
+const BabyView = {
+  title: 'Baby', icon: icons.baby,
+  mount(el) {
+    el.innerHTML = `<div class="filter bseg" data-seg>${[['sprongen', 'Sprongen'], ['dagboek', 'Dagboek'], ['groei', 'Groei'], ['slaap', 'Slaap']]
+      .map(([k, l]) => `<button class="seg" data-tab="${k}">${l}</button>`).join('')}</div><div data-region></div>`;
+    el.addEventListener('click', async (e) => {
+      const t = e.target.closest('[data-tab]');
+      if (t) { babyTab = t.dataset.tab; localStorage.setItem('thuis.babytab', babyTab); return this.update(el); }
+      if (e.target.closest('[data-baby-setup], [data-baby-edit]')) return babySetup();
+      const lp = e.target.closest('[data-leap]');
+      if (lp) return leapSheet(+lp.dataset.leap);
+      if (e.target.closest('[data-new-log]')) return logSheet(null);
+      const lg = e.target.closest('[data-log]');
+      if (lg) return logSheet(lg.dataset.log);
+      const sk = e.target.closest('[data-skillrec]');
+      if (sk) return skillSheet(sk.dataset.skillrec);
+      if (e.target.closest('[data-print]')) return printDiary();
+      if (e.target.closest('[data-new-growth]')) return growthSheet(null);
+      const g = e.target.closest('[data-growth]');
+      if (g) return growthSheet(g.dataset.growth);
+      if (e.target.closest('[data-sleep]')) return startSleep();
+      if (e.target.closest('[data-wake]')) return endSleep();
+      if (e.target.closest('[data-add-sleep]')) return sleepSheet(null);
+      const sr = e.target.closest('[data-sleeprec]');
+      if (sr) return sleepSheet(sr.dataset.sleeprec);
+      if (e.target.closest('[data-stop]')) { B.sound.stop(); return this.update(el); }
+      const snd = e.target.closest('[data-sound]');
+      if (snd) {
+        if (B.sound.type === snd.dataset.sound) { B.sound.stop(); return this.update(el); }
+        const minutes = +(localStorage.getItem('thuis.soundtimer') || 30);
+        try { await B.sound.play(snd.dataset.sound, minutes, render); } catch (ex) { toast(ex.message); }
+        this.update(el);
+      }
+    });
+    el.addEventListener('change', (e) => {
+      if (e.target.name === 'timer') localStorage.setItem('thuis.soundtimer', e.target.value);
+    });
+    el.addEventListener('input', (e) => {
+      if (e.target.name === 'volume') B.sound.setVolume(+e.target.value);
+    });
+  },
+  update(el) {
+    el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === babyTab));
+    const region = $('[data-region]', el);
+    if (document.activeElement?.closest?.('[data-region]') && document.activeElement.type === 'range') return;
+    if (!baby()?.due) {
+      $('[data-seg]', el).hidden = true;
+      region.innerHTML = `<div class="empty pempty">${icons.baby}
+        <p><b>Volg de ontwikkeling van jullie baby</b></p>
+        <p>Vul de uitgerekende datum in. De app laat zien wanneer de tien ontwikkelingssprongen ongeveer komen, wat je kunt merken en hoe je kunt helpen.
+        Daarnaast is er een gedeeld dagboek, een groeigrafiek, een slaaplogboek en slaapgeluiden.</p>
+        <button class="pill" data-baby-setup>${icons.plus} Baby toevoegen</button></div>`;
+      return;
+    }
+    $('[data-seg]', el).hidden = false;
+    region.innerHTML = { sprongen: leapsHtml, dagboek: diaryHtml, groei: growthHtml, slaap: sleepHtml }[babyTab]?.() || leapsHtml();
+  },
+};
+
+// Sprongen in de agenda (alleen-lezen).
+function leapEvents(from, to) {
+  const b = baby();
+  if (!b?.due) return [];
+  return B.schedule(b.due).filter((l) => l.start >= from && l.start <= to).map((l) => ({
+    id: `leap:${l.n}`, leapEv: true,
+    data: { title: `Sprong ${l.n} begint ongeveer: ${l.name}`, date: l.start, who: '', note: b.name ? `${b.name} · tik voor tips` : 'Tik voor tips' },
+  }));
+}
+
+// Regel voor het muurscherm.
+function babyWallLine() {
+  const b = baby();
+  if (!b?.due) return '';
+  const act = activeSleep();
+  const ph = B.phase(b.due);
+  let txt = '';
+  if (ph.kind === 'leap') txt = `sprong ${ph.leap.n}, nog ±${ph.daysLeft} ${ph.daysLeft === 1 ? 'dag' : 'dagen'}`;
+  else if (ph.kind !== 'done' && ph.daysTo <= 14) txt = `sprong ${ph.next.n} ${ph.daysTo === 0 ? 'begint vandaag' : ph.daysTo === 1 ? 'begint morgen' : `over ${ph.daysTo} dagen`}`;
+  const sleep = act ? `slaapt sinds ${B.clock(act.data.start)}` : '';
+  const parts = [txt, sleep].filter(Boolean).join(' · ');
+  if (!parts) return '';
+  const n = ph.kind === 'leap' ? ph.leap.n : ph.next?.n;
+  return `<button class="link-plain" ${n && txt ? `data-leap="${n}"` : ''}>👶 ${esc(b.name || 'Baby')}: ${esc(parts)}</button>`;
+}
+
+// =====================================================================
 // Meer / instellingen
 // =====================================================================
 
@@ -1385,7 +1860,7 @@ const WallView = {
   mount(el) {
     el.innerHTML = `
       <header class="wall-head">
-        <div><div class="clock" data-clock></div><div class="date" data-date></div><div class="wall-food" data-food></div></div>
+        <div><div class="clock" data-clock></div><div class="date" data-date></div><div class="wall-food" data-food></div><div class="wall-food wall-baby" data-baby></div></div>
         <div class="wall-actions"><span class="dot" data-status></span><button class="link" data-exit>${icons.exit} App</button></div>
       </header>
       <div class="wall-grid">
@@ -1401,6 +1876,8 @@ const WallView = {
       if (w) { w.closest('.row').classList.add('done'); setTimeout(() => waterPlant(w.dataset.water), 250); return; }
       const pl = e.target.closest('[data-plant]');
       if (pl) plantSheet(pl.dataset.plant);
+      const lp = e.target.closest('[data-leap]');
+      if (lp) leapSheet(+lp.dataset.leap);
       if (e.target.closest('[data-new-event]')) editEvent(null);
       const r = e.target.closest('[data-event]');
       if (r) editEvent(r.dataset.event);
@@ -1415,6 +1892,8 @@ const WallView = {
     $('[data-date]', el).textContent = D.longDate(D.today());
     $('[data-status]', el).className = `dot ${store.status}`;
     const food = todaysMeals();
+    const babyLine = babyWallLine();
+    $('[data-baby]', el).innerHTML = babyLine;
     $('[data-food]', el).innerHTML = food.length ? `🍽️ ${food.map((f) => `<button class="link-plain" data-recipe="${esc(f.id)}" data-persons="${f.persons}">${food.length > 1 ? `${MEALS[f.meal]}: ` : 'Vandaag: '}${esc(f.name)}</button>`).join(' · ')}` : '';
     const from = D.today(); const to = D.addDays(from, 6);
     $('[data-agenda]', el).innerHTML = agendaHtml(agendaDays(from, to), { long: false, emptyDays: true, from, to });
@@ -1437,7 +1916,7 @@ const WallView = {
 // Navigatie
 // =====================================================================
 
-const views = { boodschappen: ShopView, menu: MenuView, agenda: AgendaView, taken: ChoreView, planten: PlantView, meer: MoreView, muur: WallView };
+const views = { boodschappen: ShopView, menu: MenuView, agenda: AgendaView, taken: ChoreView, planten: PlantView, baby: BabyView, meer: MoreView, muur: WallView };
 let current;
 let viewEl;
 
@@ -1451,7 +1930,7 @@ function go(name) {
   app.innerHTML = wall ? '<main class="view wallview"></main>' : `
     <header class="top"><h1>${esc(views[name].title)}</h1><span class="dot" data-status title="Synchronisatie"></span></header>
     <main class="view"></main>
-    <nav class="tabs">${['boodschappen', 'menu', 'agenda', 'taken', 'planten', 'meer'].map((k) => `
+    <nav class="tabs">${['boodschappen', 'menu', 'agenda', 'taken', 'planten', 'baby', 'meer'].map((k) => `
       <button class="${k === name ? 'on' : ''}" data-go="${k}">${views[k].icon}<span>${esc(views[k].tab || views[k].title)}</span>${k === 'boodschappen' || k === 'taken' || k === 'planten' ? `<b class="badge" data-badge="${k}"></b>` : ''}</button>`).join('')}
     </nav>`;
   viewEl = $('.view', app);

@@ -50,7 +50,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: 1.35fr repeat(5, 1fr);
+  display: grid; grid-template-columns: 1.35fr repeat(6, 1fr);
   padding: 6px 8px calc(env(safe-area-inset-bottom) + 4px);
   background: color-mix(in srgb, var(--card) 90%, transparent);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
@@ -379,3 +379,74 @@ form.busy .fields > :not(.scanning) { opacity: .45; pointer-events: none; }
 .pold summary { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .pold summary img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; }
 .pold[open] > :not(summary) { margin-top: 10px; }
+
+/* ---------- Baby ---------- */
+.bseg { margin: 8px 0 4px; }
+.bseg .seg { flex: 1; font-size: 15px; padding: 8px 10px; }
+.bseg[hidden] { display: none; }
+.bhero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.bhero h3 { margin: 0; font-size: 22px; }
+.bhero .hint { margin: 2px 0 12px; }
+.bphase p { margin: 0 0 6px; }
+.bphase .pill { margin-top: 6px; font-size: 15px; padding: 8px 14px; }
+.bprogress { height: 8px; border-radius: 4px; background: color-mix(in srgb, #e3a02b 25%, var(--card)); overflow: hidden; margin: 8px 0; }
+.bprogress span { display: block; height: 100%; background: #e3a02b; border-radius: 4px; }
+.btimeline { width: 100%; height: auto; margin-top: 14px; overflow: visible; }
+.btimeline text { font-size: 11px; text-anchor: middle; fill: var(--muted); stroke: none; font-family: inherit; }
+.bt-base { fill: color-mix(in srgb, #2e8b57 14%, var(--card)); stroke: none; }
+.bt-leap rect { fill: color-mix(in srgb, #e3a02b 55%, var(--card)); stroke: none; cursor: pointer; }
+.bt-leap text { fill: var(--text); font-weight: 600; font-size: 10px; pointer-events: none; }
+.bt-leap.past rect { fill: color-mix(in srgb, var(--muted) 35%, var(--card)); }
+.bt-leap.now rect { fill: #e3a02b; }
+.bt-month { font-size: 10px !important; }
+.bt-month[text-anchor=start] { text-anchor: start; }
+.bt-now line { stroke: var(--danger); stroke-width: 2.5; }
+.bt-now text { fill: var(--danger); font-weight: 700; font-size: 12px; }
+.bleap-main { flex-direction: row; align-items: center; gap: 12px; }
+.bnum { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 15px;
+  background: color-mix(in srgb, #e3a02b 18%, var(--card)); color: #b7791f; }
+.bleap.past .bnum { background: var(--bg); color: var(--muted); }
+.bleap.past .title { color: var(--muted); }
+.bleap.now .bnum { background: #e3a02b; color: #fff; }
+.bskills { display: flex; flex-direction: column; background: var(--bg); border-radius: 12px; padding: 4px 12px; }
+.bskill { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 10px !important; padding: 9px 0; color: var(--text) !important; font-size: 16px !important; }
+.bskill + .bskill { border-top: 1px solid var(--line); }
+.bskill small { display: block; color: var(--accent); font-size: 13px; }
+.bstar { color: #e3a02b !important; font-size: 22px; }
+.bcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+.bchart { margin: 0; background: var(--card); border-radius: var(--radius); padding: 12px 12px 6px; }
+.bchart figcaption { font-size: 14px; color: var(--muted); }
+.bchart figcaption b { color: var(--text); margin-left: 4px; }
+.bchart svg { width: 100%; height: auto; }
+.bchart .ax { stroke: var(--line); stroke-width: 1; }
+.bchart .ln { stroke: var(--accent); stroke-width: 2.4; }
+.bchart circle { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
+.bchart .lbl { fill: var(--muted); stroke: none; font-size: 11px; font-family: inherit; }
+.bsleep { text-align: center; }
+.bsleep .bbig { font-size: 20px; font-weight: 600; margin: 4px 0 2px; }
+.bsleep .pill.wide { margin: 12px 0 8px; }
+.bbars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; background: var(--card); border-radius: var(--radius); padding: 12px 10px 8px; }
+.bbar { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.bbar-col { width: 100%; max-width: 30px; height: 90px; background: var(--bg); border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; }
+.bbar-col span { width: 100%; background: #6a7fd9; border-radius: 6px; }
+.bbar-v { font-size: 10px; color: var(--muted); white-space: nowrap; height: 13px; }
+.bbar-d { font-size: 12px; color: var(--muted); }
+.bsounds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.bsound { text-align: left; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.bsound small { color: var(--muted); font-size: 12px; line-height: 1.25; }
+.bsound.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.bsound.on b::after { content: ' ♪'; color: var(--accent); }
+.card .two label { color: var(--muted); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.card input[type=range] { accent-color: var(--accent); width: 100%; margin-top: 10px; }
+.leapev { border-left: 4px solid #e3a02b; padding-left: 12px; }
+.wall-baby:empty { display: none; }
+#print { display: none; }
+@media print {
+  body > :not(#print) { display: none !important; }
+  #print { display: block; color: #000; font-size: 12pt; }
+  #print h1 { font-size: 22pt; margin: 0 0 4pt; }
+  .pentry { break-inside: avoid; border-top: 1px solid #ccc; padding: 8pt 0; }
+  .pdate { color: #666; font-size: 10pt; margin: 0 0 2pt; }
+  .pentry p { margin: 2pt 0; }
+  .pentry img { max-width: 60%; max-height: 220pt; border-radius: 6pt; margin-top: 4pt; }
+}
