@@ -1,6 +1,6 @@
 # Thuis
 
-Een app voor het huishouden, voor iPhone en iPad: **boodschappenlijst**, **gedeelde agenda**, **huishoudtaken** en **planten**,
+Een app voor het huishouden, voor iPhone en iPad: **boodschappenlijst**, **gedeelde agenda**, **huishoudtaken**, **planten** en **baby**,
 plus een **muurscherm** voor een iPad aan de muur. Alles wat de een toevoegt of afvinkt, ziet de ander meteen.
 
 De app is een web-app die je op je beginscherm zet. Je hebt geen App Store, Mac of ontwikkelaarsaccount nodig.
@@ -24,6 +24,12 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
   goed is (licht, raam, afstand) en zegt of de plant giftig is voor kinderen en huisdieren. Je krijgt een waterschema
   (zomer en winter apart); planten die water nodig hebben staan bovenaan en op het muurscherm. Eerdere scans blijven bewaard,
   zodat je ziet of het beter gaat.
+- **Baby**: vul de uitgerekende datum in en de app rekent uit wanneer de tien ontwikkelingssprongen ongeveer komen,
+  met een tijdlijn, aftellen en de sprongen in de agenda en op het muurscherm. Per sprong lees je wat er verandert,
+  hoe je het merkt, welke nieuwe dingen je baby kan gaan doen (aan te vinken, met datum) en spelletjes om samen te doen.
+  Verder: een gedeeld **dagboek** met foto's (af te drukken of als PDF te bewaren), **groei** (gewicht, lengte,
+  hoofdomtrek met grafiek), een **slaaplogboek** met weekoverzicht en **slaapgeluiden** (witte, roze en bruine ruis,
+  sussen en hartslag) met een timer. Alle teksten zijn eigen teksten, geen inhoud uit het boek “Oei, ik groei!”.
 - **Mijn account**: koppel je eigen agenda's (iPhone/iCloud, Google, Outlook) via hun iCal-link; de afspraken
   verschijnen in de agenda en op het muurscherm (alleen-lezen, elk half uur ververst).
 - **Muurscherm**: een iPad-weergave met klok, wat jullie vandaag eten, agenda voor 7 dagen, taken voor vandaag en de boodschappenlijst.
@@ -113,6 +119,7 @@ python3 -m http.server 8000
 - `js/categories.js` deelt artikelen in en splitst geplakte lijsten; `js/recipes.js` bevat de ingebouwde recepten;
   `js/ical.js` leest agenda's (inclusief herhalingen en tijdzones).
 - `supabase/functions/ics-proxy` is de serverfunctie die agenda-links ophaalt.
+- `js/baby.js` bevat het sprongenschema, de teksten per sprong en de slaapgeluiden (Web Audio).
 - `js/plants.js` verkleint foto's en berekent het waterschema; `supabase/functions/plant-scan` stuurt de foto's naar Claude
   en geeft een vast rapport terug (soort, gezondheid, problemen, plek, verzorging, giftigheid).
 - `js/vendor/supabase.js` is de officiële supabase-js-bundel (v2.119.2), zodat de app niet afhankelijk is van een CDN.
