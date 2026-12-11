@@ -118,3 +118,40 @@ export function previousSummary(p) {
   const probs = (last.report?.problemen || []).map((x) => x.titel).join(', ');
   return `${D.dayLabel(last.at.slice(0, 10)).toLowerCase()}: ${last.report?.gezondheid?.samenvatting || ''}${probs ? ` Problemen toen: ${probs}.` : ''}`;
 }
+
+// ---------- Soort herkennen met Pl@ntNet (gratis) ----------
+
+export const ORGANS = [
+  ['auto', 'Automatisch'], ['leaf', 'Blad'], ['flower', 'Bloem'], ['fruit', 'Vrucht'], ['bark', 'Stam / schors'], ['habit', 'Hele plant'],
+];
+
+export async function identify(store, { images, organ = 'auto' }) {
+  if (!store.cloud) throw new Error('Planten herkennen werkt alleen als de app aan Supabase gekoppeld is.');
+  const { data } = await store.sb.auth.getSession();
+  let res;
+  try {
+    res = await fetch(`${store.config.SUPABASE_URL}/functions/v1/plant-id`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: store.config.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${data.session?.access_token}`,
+      },
+      body: JSON.stringify({ images, organs: images.map(() => organ) }),
+    });
+  } catch {
+    throw new Error('Geen verbinding. Probeer het opnieuw als je online bent.');
+  }
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* geen JSON */ }
+  if (res.status === 404) throw new Error('Plantherkenning staat nog niet online (functie plant-id ontbreekt in Supabase).');
+  if (!res.ok) {
+    const e = new Error(json?.error || `Herkennen mislukt (${res.status})`);
+    e.code = json?.code;
+    throw e;
+  }
+  return json; // { results: [{ score, latin, family, names, images, gbif }], remaining }
+}
+
+export const plantName = (r) => (r?.names?.[0] ? r.names[0][0].toUpperCase() + r.names[0].slice(1) : r?.latin || 'Onbekende plant');
