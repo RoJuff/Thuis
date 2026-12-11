@@ -65,6 +65,11 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    (Geheimen kun je ook invullen in het Supabase-dashboard onder **Edge Functions → Secrets**.)
    Ook deze functie controleert zelf of de aanvrager is ingelogd; de sleutel komt nooit in de app.
 
+7. **Planten herkennen (gratis, optioneel)**: maak een gratis account op <https://my.plantnet.org>, ga naar
+   *Mijn account → Instellingen* en maak een API-sleutel (500 herkenningen per dag gratis). Zet die sleutel in Supabase
+   bij **Edge Functions → Secrets** als `PLANTNET_API_KEY`. De functie `plant-id` (in `supabase/functions/plant-id`)
+   stuurt de foto's dan naar Pl@ntNet; de sleutel komt nooit in de app zelf.
+
 ### 2. App koppelen
 
 Vul die twee waarden in [`js/config.js`](js/config.js) in:

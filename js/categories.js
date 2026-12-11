@@ -7,13 +7,17 @@ export const CATEGORIES = [
   { id: 'vlees', name: 'Vlees, vis & vega', icon: '🥩' },
   { id: 'zuivel', name: 'Zuivel, kaas & eieren', icon: '🧀' },
   { id: 'ontbijt', name: 'Ontbijt & beleg', icon: '🥣' },
+  { id: 'bakken', name: 'Bakproducten & stroop', icon: '🧁' },
   { id: 'pasta', name: 'Pasta, rijst & wereldkeuken', icon: '🍝' },
   { id: 'houdbaar', name: 'Houdbaar & conserven', icon: '🥫' },
   { id: 'kruiden', name: 'Kruiden, sauzen & olie', icon: '🧂' },
   { id: 'snoep', name: 'Koek, snoep & chips', icon: '🍪' },
   { id: 'drank', name: 'Dranken', icon: '🧃' },
   { id: 'diepvries', name: 'Diepvries', icon: '❄️' },
-  { id: 'huishouden', name: 'Huishouden & verzorging', icon: '🧻' },
+  { id: 'baby', name: 'Baby & kind', icon: '🍼' },
+  { id: 'verzorging', name: 'Drogist & verzorging', icon: '🧴' },
+  { id: 'huishouden', name: 'Huishouden & schoonmaak', icon: '🧽' },
+  { id: 'dieren', name: 'Huisdieren', icon: '🐾' },
   { id: 'overig', name: 'Overig', icon: '🛒' },
 ];
 export const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
@@ -38,14 +42,14 @@ const KEYWORDS = {
   zuivel: `melk  karnemelk yoghurt  kwark skyr vla room slagroom kookroom  roomkaas mascarpone ricotta boter roomboter margarine halvarine kaas    mozzarella burrata feta geitenkaas brie camembert
     parmezaan pecorino cheddar gouda emmentaler halloumi hüttenkäse  ei eieren eiersalade toetje pudding  havermelk sojamelk amandelmelk sojayoghurt`,
   ontbijt: `muesli granola cruesli havermout cornflakes ontbijtgranen pindakaas hagelslag vlokken chocoladepasta nutella jam
-    honing appelstroop stroop smeerkaas ontbijtkoek beschuitjes rijstwafels`,
+    honing appelstroop muisjes vruchtenhagel smeerkaas ontbijtkoek beschuitjes rijstwafels`,
   pasta: `pasta spaghetti penne macaroni fusilli farfalle tagliatelle lasagne lasagnebladen orzo gnocchi ravioli tortellini
     noedels mie mihoen rijstnoedels udon rijst basmatirijst zilvervliesrijst risottorijst pandanrijst sushirijst couscous
     bulgur quinoa taco tacoschelpen tortillachips nachos kroepoek wokolie sojasaus ketjap oestersaus currypasta kerriepasta
      kokosmelk sambal sriracha boemboe nasi bami`,
   houdbaar: `tomatenblokjes tomatenpuree passata  tomatensaus pastasaus bonen kidneybonen  kikkererwten linzen  ansjovis olijven kappertjes augurk augurken
-    zilveruitjes bouillon bouillonblokje bouillonblokjes groentebouillon kippenbouillon runderbouillon fond soep meel bloem
-    zelfrijzend bakmeel paneermeel suiker basterdsuiker poedersuiker bakpoeder vanillesuiker gist maizena noten walnoten
+    zilveruitjes bouillon bouillonblokje bouillonblokjes groentebouillon kippenbouillon runderbouillon fond soep  
+      paneermeel        noten walnoten
     cashewnoten pijnboompitten amandelen pinda pinda's zonnebloempitten pompoenpitten sesamzaad rozijnen gedroogde`,
   kruiden: `zout peper  kruiden  oregano basilicum tijm rozemarijn peterselie
     dille laurier laurierblad paprikapoeder  kerrie kerriepoeder  komijn komijnpoeder
@@ -54,13 +58,30 @@ const KEYWORDS = {
     ketchup curry saus satésaus barbecuesaus sladressing dressing pesto tahin`,
   snoep: `koek koekjes chips chocolade snoep drop popcorn nootjes borrelnootjes zoutjes stroopwafels  `,
   drank: `water bronwater spa frisdrank cola sinas cassis limonade siroop ranja sap appelsap sinaasappelsap  smoothie thee koffie koffiebonen koffiepads cups bier wijn  rosé prosecco tonic ijsthee`,
+  bakken: `bloem meel tarwebloem zelfrijzend bakmeel suiker kristalsuiker basterdsuiker poedersuiker rietsuiker
+    vanillesuiker vanille-extract bakpoeder gist maizena cacao cacaopoeder chocoladestukjes chocolate chips stroop
+    schenkstroop pannenkoekenstroop pannenkoekmix pannenkoekenmix poffertjesmix cakemix taartbodem taartbodems glazuur
+    marsepein gelatine spijs sprinkles`,
+  baby: `luier luiers luierbroekjes zwemluiers billendoekjes babydoekjes babyvoeding flesvoeding opvolgmelk zuigelingenvoeding
+    nutrilon olvarit bambix babypap fruithapje fruithapjes groentehapje groentehapjes knijpfruit babyhapje babykoekjes
+    speen spenen fopspeen flesje flesjes babyshampoo babyzeep babyolie babycrème babylotion zinkzalf sudocrem luieremmer
+    luieremmerzakken slabbetje slabbetjes tandjes rammelaar kinderparacetamol`,
+  verzorging: `shampoo conditioner douchegel doucheschuim zeep handzeep tandpasta tandenborstel tandenborstels flosdraad
+    floss mondwater deodorant deo scheermesjes scheerschuim scheergel aftershave maandverband tampons inlegkruisjes
+    wattenstaafjes wattenschijfjes bodylotion dagcrème nachtcrème handcrème zonnebrand zonnebrandcrème aftersun
+    lippenbalsem pleisters paracetamol ibuprofen vitamines vitamine multivitamine hoestdrank keelpastilles neusspray
+    haarlak haargel haarelastiekjes nagellak make-up mascara reinigingsmelk contactlenzen lenzenvloeistof condooms`,
+  dieren: `kattenvoer hondenvoer kattenbrokjes hondenbrokjes kattenbakkorrels kattenbakvulling kattensnoepjes
+    hondensnoepjes kauwbot kauwstaaf vogelzaad visvoer konijnenvoer hooi strooisel hondenpoepzakjes poepzakjes
+    kattengras vlooiendruppels`,
   diepvries: `diepvries diepvriesgroente doperwtjes ijs ijsjes pizza diepvriespizza diepvriesfruit friet frites kroketten
     bitterballen loempia  `,
   huishouden: `wc-papier toiletpapier keukenpapier keukenrol tissues zakdoekjes afwasmiddel vaatwastabletten vaatwasblokjes
-    wasmiddel wasverzachter allesreiniger schoonmaakmiddel sponsjes vuilniszakken afvalzakken aluminiumfolie folie
-    vershoudfolie bakpapier diepvrieszakjes diepvrieszakken diepvriesbakjes diepvriesetiketten etiketten boterhamzakjes
-    batterijen lampje kaarsen shampoo douchegel zeep handzeep tandpasta tandenborstel deodorant scheermesjes luiers
-    billendoekjes maandverband tampons wattenstaafjes`,
+    vaatwasmiddel glansspoelmiddel wasmiddel wasverzachter wasmiddeltabs vlekkenverwijderaar allesreiniger schoonmaakmiddel
+    ontkalker wc-reiniger wc-blokjes chloor bleek glasreiniger sponsjes schuursponsjes vaatdoekjes schoonmaakdoekjes
+    vuilniszakken afvalzakken pedaalemmerzakken aluminiumfolie folie vershoudfolie bakpapier diepvrieszakjes diepvrieszakken
+    diepvriesbakjes diepvriesetiketten etiketten boterhamzakjes batterijen lampje lampjes kaarsen waxinelichtjes lucifers
+    aansteker luchtverfrisser stofzuigerzakken handschoenen`,
 };
 
 // Woordeinden die veel zeggen over de categorie.
@@ -139,7 +160,11 @@ function headerCategory(h) {
   if (/ontbijt|beleg/.test(t)) return 'ontbijt';
   if (/drank|drink/.test(t)) return 'drank';
   if (/diepvries/.test(t)) return 'diepvries';
-  if (/huishoud|verzorg|drogist/.test(t)) return 'huishouden';
+  if (/baby|kind|luier/.test(t)) return 'baby';
+  if (/drogist|verzorg|cosmetica|apotheek/.test(t)) return 'verzorging';
+  if (/huishoud|schoonmaak/.test(t)) return 'huishouden';
+  if (/huisdier|\bdier|kat|hond/.test(t)) return 'dieren';
+  if (/bak(ken|producten)|stroop/.test(t)) return 'bakken';
   if (/snoep|koek|chips/.test(t)) return 'snoep';
   return null;
 }

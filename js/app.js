@@ -1,6 +1,7 @@
 import { Store, uid } from './store.js';
 import * as D from './dates.js';
 import { CATEGORIES, CAT, categorize, parseList, looksLikeList, capitalize } from './categories.js';
+import { splitQty, fmtQty, addQty, UNITS, step as qtyStep } from './qty.js';
 import { BUILTIN_RECIPES, PANTRY, parseIngredient, formatAmount } from './recipes.js';
 import * as ICS from './ical.js';
 import { STEPS } from './steps.js';
@@ -124,12 +125,47 @@ function shopItems() {
   return { todo, done };
 }
 
-function addShop(name, { cat, note = '', quiet = false } = {}) {
-  name = name.trim();
-  if (!name) return false;
-  const exists = store.all('shop').find((i) => !i.data.done && i.data.name.toLowerCase() === name.toLowerCase());
-  if (exists) { if (!quiet) toast(`${name} staat al op de lijst`); return false; }
-  store.put('shop', { name, cat: cat || categorize(name), note, done: false, created: new Date().toISOString(), by: device.me || '' });
+// Naam en hoeveelheid van een artikel (oude artikelen hebben de hoeveelheid nog in de naam).
+function itemParts(it) {
+  const d = it.data;
+  if (d.qty != null || d.unit) return { qty: d.qty ?? null, unit: d.unit || '', name: d.name };
+  const p = splitQty(d.name);
+  return { ...p, name: p.qty != null ? capitalize(p.name) : d.name };
+}
+
+// Categorie die jullie zelf voor een artikel kozen (gedeeld via de instellingen).
+const learnedCat = (name) => store.get('settings')?.data?.catMemory?.[name.toLowerCase()] || '';
+function rememberCat(name, cat) {
+  const key = name.toLowerCase();
+  const cur = store.get('settings')?.data || {};
+  const mem = cur.catMemory || {};
+  if (mem[key] === cat || (!mem[key] && categorize(name) === cat)) return;
+  store.put('settings', { ...cur, catMemory: { ...mem, [key]: cat } }, 'settings');
+}
+
+function addShop(text, { cat, note = '', quiet = false } = {}) {
+  text = text.trim();
+  if (!text) return false;
+  const p = splitQty(text);
+  const name = p.qty != null ? capitalize(p.name) : capitalize(text);
+  const qty = p.qty;
+  const unit = p.qty != null ? p.unit : '';
+  const exists = store.all('shop').find((i) => !i.data.done && itemParts(i).name.toLowerCase() === name.toLowerCase());
+  if (exists) {
+    const cur = itemParts(exists);
+    if (qty != null) {
+      const sum = cur.qty == null ? { qty, unit } : addQty(cur, { qty, unit });
+      if (sum) {
+        store.update(exists.id, { name: cur.name, qty: sum.qty, unit: sum.unit });
+        if (!quiet) toast(`${cur.name}: nu ${fmtQty(sum.qty, sum.unit)}`);
+        return true;
+      }
+    }
+    if (!quiet) toast(`${name} staat al op de lijst`);
+    return false;
+  }
+  store.put('shop', { name, qty, unit, cat: cat || learnedCat(name) || categorize(name), note, done: false, created: new Date().toISOString(), by: device.me || '' });
+  if (cat) rememberCat(name, cat);
   if (name.length <= 40) {
     const h = device.history;
     const key = name.toLowerCase();
@@ -147,8 +183,8 @@ function submitShopText(text) {
 // Voorvertoning van meerdere artikelen: aanvinken, categorie kiezen, toevoegen.
 function bulkSheet(items, { title = 'Lijst toevoegen', onDone } = {}) {
   if (!items.length) { toast('Geen artikelen gevonden in de tekst'); return; }
-  const open = new Set(store.all('shop').filter((i) => !i.data.done).map((i) => i.data.name.toLowerCase()));
-  const rows = items.map((it, i) => ({ ...it, i, dup: open.has(it.name.toLowerCase()) }));
+  const open = new Set(store.all('shop').filter((i) => !i.data.done).map((i) => itemParts(i).name.toLowerCase()));
+  const rows = items.map((it, i) => ({ ...it, i, dup: open.has(splitQty(it.name).name.toLowerCase()) }));
   const groups = CATEGORIES.map((c) => [c, rows.filter((r) => r.cat === c.id)]).filter(([, l]) => l.length);
   sheet({
     title,
@@ -157,7 +193,7 @@ function bulkSheet(items, { title = 'Lijst toevoegen', onDone } = {}) {
       ${groups.map(([c, list]) => `<div class="bulk-group"><h4>${c.icon} ${esc(c.name)}</h4>
         ${list.map((r) => `<div class="bulk-row ${r.dup ? 'dup' : ''}">
           <label class="bulk-check"><input type="checkbox" name="sel-${r.i}" ${r.dup || r.suspicious || r.pantry ? '' : 'checked'}>
-            <span>${esc(r.name)}${r.dup ? ' <em>(staat al op de lijst)</em>' : ''}${r.pantry ? ' <em>(voorraad, even checken)</em>' : ''}${r.note ? `<small>${esc(r.note)}</small>` : ''}</span></label>
+            <span>${esc(r.name)}${r.dup ? ' <em>(staat al op de lijst; aanvinken telt op)</em>' : ''}${r.pantry ? ' <em>(voorraad, even checken)</em>' : ''}${r.note ? `<small>${esc(r.note)}</small>` : ''}</span></label>
           ${catSelect(`cat-${r.i}`, r.cat)}
         </div>`).join('')}</div>`).join('')}`,
     onSave: (v) => {
@@ -188,18 +224,40 @@ function toggleShop(id) {
 function editShop(id) {
   const it = store.get(id);
   const isList = looksLikeList(it.data.name);
+  const parts = isList ? { qty: null, unit: '', name: it.data.name } : itemParts(it);
   const dlg = sheet({
     title: 'Boodschap',
     body: `${isList ? `<button type="button" class="pill" data-split>Opsplitsen in losse artikelen</button>
            <p class="hint">Dit lijkt een hele lijst in één regel.</p>` : ''}
-           <label>Wat<textarea name="name" rows="${isList ? 5 : 1}" required>${esc(it.data.name)}</textarea></label>
-           <label>Categorie${catSelect('cat', it.data.cat || categorize(it.data.name))}</label>
-           <label>Notitie<input name="note" value="${esc(it.data.note)}" placeholder="bijv. 2 pakken, merk, …"></label>`,
-    onSave: (v) => store.update(id, { name: v.name.trim() || it.data.name, note: v.note.trim(), cat: v.cat }),
+           <label>Wat<textarea name="name" rows="${isList ? 5 : 1}" required>${esc(parts.name)}</textarea></label>
+           <div class="qty-field"><span class="qty-label">Hoeveel?</span>
+             <div class="stepper">
+               <button type="button" class="round small ghost" data-qstep="-1" aria-label="Minder">−</button>
+               <input type="text" name="qty" inputmode="decimal" value="${parts.qty != null ? esc(String(parts.qty).replace('.', ',')) : ''}" placeholder="—">
+               <button type="button" class="round small ghost" data-qstep="1" aria-label="Meer">+</button>
+               ${select('unit', UNITS.map(([c, one, many]) => [c, c === 'st' ? 'stuks' : many]), parts.unit || 'st')}
+             </div></div>
+           <label>Categorie${catSelect('cat', it.data.cat || categorize(parts.name))}</label>
+           <label>Notitie<input name="note" value="${esc(it.data.note)}" placeholder="bijv. merk, biologisch, in de aanbieding…"></label>`,
+    onSave: (v) => {
+      const q = parseFloat(String(v.qty).replace(',', '.'));
+      const name = v.name.trim() || parts.name;
+      store.update(id, { name, qty: q > 0 ? q : null, unit: q > 0 ? v.unit : '', note: v.note.trim(), cat: v.cat });
+      if (v.cat !== it.data.cat) rememberCat(name, v.cat);
+    },
     onDelete: () => {
       store.remove(id);
       toast('Verwijderd', () => store.put('shop', it.data, id));
     },
+  });
+  const form = $('form', dlg);
+  dlg.querySelectorAll('[data-qstep]').forEach((b) => {
+    b.onclick = () => {
+      const cur = parseFloat(String(form.qty.value).replace(',', '.')) || 0;
+      const st = qtyStep(form.unit.value, cur);
+      const next = Math.max(0, Math.round((cur + st * +b.dataset.qstep) * 100) / 100);
+      form.qty.value = next ? String(next).replace('.', ',') : '';
+    };
   });
   const split = $('[data-split]', dlg);
   if (split) split.onclick = () => {
@@ -209,17 +267,19 @@ function editShop(id) {
 }
 
 function shopRow(it) {
+  const p = itemParts(it);
+  const q = fmtQty(p.qty, p.unit);
   return `<li class="row ${it.data.done ? 'done' : ''}">
     <button class="tickbox" data-toggle="${it.id}" aria-label="Afvinken">${icons.tick}</button>
     <button class="row-main" data-edit="${it.id}">
-      <span class="title">${esc(it.data.name)}</span>
+      <span class="title">${q ? `<span class="qty">${esc(q)}</span> ` : ''}${esc(p.name)}</span>
       ${it.data.note ? `<span class="sub">${esc(it.data.note)}</span>` : ''}
     </button>
   </li>`;
 }
 
 function suggestions() {
-  const open = new Set(store.all('shop').filter((i) => !i.data.done).map((i) => i.data.name.toLowerCase()));
+  const open = new Set(store.all('shop').filter((i) => !i.data.done).map((i) => itemParts(i).name.toLowerCase()));
   return Object.values(device.history)
     .filter((h) => !open.has(h.name.toLowerCase()) && h.name.length <= 40 && !looksLikeList(h.name))
     .sort((a, b) => b.n - a.n)
@@ -228,7 +288,7 @@ function suggestions() {
 
 function shopForm() {
   return `<form class="addbar" data-shopform>
-    <input name="name" placeholder="Wat moet er gehaald worden?" autocomplete="off" list="shop-history" enterkeyhint="done">
+    <input name="name" placeholder="Wat? bijv. 2 pakken melk, 500 g gehakt" autocomplete="off" list="shop-history" enterkeyhint="done">
     <button type="button" class="round ghost" data-paste aria-label="Lijst plakken" title="Lijst plakken">${icons.paste}</button>
     <button type="submit" class="round" aria-label="Toevoegen">${icons.plus}</button>
     <datalist id="shop-history"></datalist>
@@ -290,7 +350,7 @@ function groupedShopHtml(todo) {
   }
   return CATEGORIES.filter((c) => by.has(c.id)).map((c) => `
     <section class="cat-group"><h3>${c.icon} ${esc(c.name)} · ${by.get(c.id).length}</h3>
-      <ul class="list">${by.get(c.id).sort((a, b) => sortKey(a.data.name).localeCompare(sortKey(b.data.name), 'nl')).map(shopRow).join('')}</ul></section>`).join('');
+      <ul class="list">${by.get(c.id).sort((a, b) => sortKey(itemParts(a).name).localeCompare(sortKey(itemParts(b).name), 'nl')).map(shopRow).join('')}</ul></section>`).join('');
 }
 
 const chipsHtml = (sug) => (sug.length ? `<div class="chips"><span class="chips-label">Vaak gehaald · tik op × om te vergeten</span>${sug.slice(0, 10)
@@ -975,7 +1035,7 @@ function reportHtml(r) {
 
 // ---------- Scannen ----------
 
-function scanSheet(plantId = null) {
+function scanSheet(plantId = null, mode = localStorage.getItem('thuis.scanmode') || 'id') {
   const plants = plantList();
   let target = plantId ? store.get(plantId) : null;
   const photos = [];
@@ -983,8 +1043,12 @@ function scanSheet(plantId = null) {
   const opt = (arr, v) => arr.map((x) => (Array.isArray(x) ? x : [x, x || 'Weet ik niet']));
   const dlg = sheet({
     title: target ? `${d.name} scannen` : 'Plant scannen',
-    saveLabel: 'Scan',
+    saveLabel: mode === 'id' ? 'Herken' : 'Scan',
     body: `
+      <div class="scan-mode" role="tablist">
+        <button type="button" class="seg ${mode === 'id' ? 'on' : ''}" data-mode="id">🌿 Soort herkennen<small>gratis · Pl@ntNet</small></button>
+        <button type="button" class="seg ${mode === 'doctor' ? 'on' : ''}" data-mode="doctor">🩺 Plantendokter<small>AI · gezondheid en advies</small></button>
+      </div>
       <div class="photo-pick">
         <label class="pill"><input type="file" accept="image/*" multiple hidden data-photos>${icons.camera} Foto maken of kiezen</label>
         <div class="previews" data-previews></div>
@@ -994,17 +1058,49 @@ function scanSheet(plantId = null) {
       <label>Naam <span class="hint">(optioneel)</span><input name="naam" value="${esc(d.name)}" placeholder="bijv. Monstera of ‘de grote bij de bank’"></label>
       <label>Waar staat hij?<input name="kamer" value="${esc(d.room)}" list="plant-rooms" placeholder="bijv. Woonkamer, Slaapkamer"></label>
       <datalist id="plant-rooms">${rooms().map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
+      <div data-for="id" ${mode === 'id' ? '' : 'hidden'}>
+        <label>Wat staat er vooral op de foto?${select('organ', P.ORGANS, 'auto')}</label>
+        <p class="hint">Een scherpe foto van één blad of een bloem geeft de beste herkenning.</p>
+      </div>
+      <div data-for="doctor" ${mode === 'doctor' ? '' : 'hidden'} class="stack">
       <label>Hoeveel licht?${select('licht', P.LIGHT, d.light || '')}</label>
       <label>Raam op het${select('raam', opt(P.WINDOW), d.window || '')}</label>
       <label>Afstand tot het raam${select('afstand', opt(P.DISTANCE), d.distance || '')}</label>
       <label>Hoe vaak krijgt hij nu water? <span class="hint">(optioneel)</span><input name="water" placeholder="bijv. 1× per week een glas"></label>
       <label>Wat valt je op? <span class="hint">(optioneel)</span><textarea name="opmerking" rows="3" placeholder="bijv. gele bladeren onderaan, witte pluisjes, slappe stengels…"></textarea></label>
+      </div>
       <p class="hint error" data-scanerror hidden></p>`,
     onSave: (v, form) => {
       const err = form.querySelector('[data-scanerror]');
       const fail = (m) => { err.textContent = m; err.hidden = false; };
       if (!photos.length) { fail('Voeg eerst een foto toe.'); return false; }
       if (!store.cloud) { fail('De plantenscan werkt alleen als de app aan Supabase gekoppeld is.'); return false; }
+      if (mode === 'id') {
+        const btn = form.querySelector('button[type=submit]');
+        btn.disabled = true; btn.textContent = 'Bezig…';
+        err.hidden = true;
+        const status = document.createElement('p');
+        status.className = 'scanning';
+        status.innerHTML = '<span class="spinner"></span> Pl@ntNet zoekt de soort…';
+        form.querySelector('.fields').prepend(status);
+        (async () => {
+          try {
+            const chosen = v.plant ? store.get(v.plant) : target;
+            const images = await Promise.all(photos.map((f) => P.shrinkImage(f)));
+            const result = await P.identify(store, { images, organ: v.organ });
+            const thumb = await P.thumbnail(images[0]);
+            dlg.close(); dlg.remove();
+            identSheet({ result, thumb, values: v, plantId: chosen?.id || null });
+          } catch (ex) {
+            status.remove();
+            btn.disabled = false; btn.textContent = 'Herken';
+            fail(ex.code === 'no_key'
+              ? 'Plantherkenning is nog niet ingesteld. Maak een gratis sleutel op my.plantnet.org en zet die in Supabase bij de geheimen van de functies als PLANTNET_API_KEY.'
+              : ex.message || String(ex));
+          }
+        })();
+        return false;
+      }
       const btn = form.querySelector('button[type=submit]');
       btn.disabled = true; btn.textContent = 'Bezig…';
       err.hidden = true;
@@ -1034,6 +1130,15 @@ function scanSheet(plantId = null) {
       return false;
     },
   });
+  dlg.querySelectorAll('[data-mode]').forEach((b) => {
+    b.onclick = () => {
+      mode = b.dataset.mode;
+      localStorage.setItem('thuis.scanmode', mode);
+      dlg.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+      dlg.querySelectorAll('[data-for]').forEach((x) => { x.hidden = x.dataset.for !== mode; });
+      $('button[type=submit]', dlg).textContent = mode === 'id' ? 'Herken' : 'Scan';
+    };
+  });
   const input = $('[data-photos]', dlg);
   const previews = $('[data-previews]', dlg);
   const draw = () => {
@@ -1057,6 +1162,77 @@ function scanSheet(plantId = null) {
     f.naam.value = t.name || ''; f.kamer.value = t.room || ''; f.licht.value = t.light || '';
     f.raam.value = t.window || ''; f.afstand.value = t.distance || '';
   };
+}
+
+// Resultaat van Pl@ntNet: kandidaten met referentiefoto; kies de juiste en bewaar.
+function identHtml(ident, { pick = false, chosen = 0 } = {}) {
+  if (!ident) return '';
+  const list = ident.results || [];
+  if (!list.length) return '<p class="pbanner warn">Pl@ntNet herkende geen soort. Probeer een scherpere foto van één blad of een bloem, bij daglicht.</p>';
+  return `<div class="ident-list">${list.map((r, i) => {
+    const pct = Math.round((r.score || 0) * 100);
+    const img = r.images?.[0]?.url;
+    const inner = `${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : '<span class="ident-noimg">🌿</span>'}
+      <span class="ident-txt"><b>${esc(P.plantName(r))}</b><i>${esc(r.latin)}</i>
+        <small>${r.family ? `${esc(r.family)} · ` : ''}${r.names?.length > 1 ? `ook: ${esc(r.names.slice(1, 3).join(', '))}` : ''}</small>
+        <span class="ident-bar"><span style="width:${pct}%"></span></span><small>${pct}% zeker</small></span>`;
+    return pick
+      ? `<label class="ident ${i === chosen ? 'on' : ''}"><input type="radio" name="pick" value="${i}" ${i === chosen ? 'checked' : ''}>${inner}</label>`
+      : `<div class="ident ${i === (ident.chosen || 0) ? 'on' : ''}">${inner}</div>`;
+  }).join('')}</div>
+  ${list[pick ? chosen : ident.chosen || 0]?.gbif ? `<p class="hint"><a href="https://www.gbif.org/species/${esc(list[pick ? chosen : ident.chosen || 0].gbif)}" target="_blank" rel="noopener">Meer over deze soort</a> ·
+    <a href="https://nl.wikipedia.org/w/index.php?search=${encodeURIComponent(list[pick ? chosen : ident.chosen || 0].latin)}" target="_blank" rel="noopener">Wikipedia</a></p>` : ''}`;
+}
+
+function identSheet({ result, thumb, values: v, plantId }) {
+  const cur = plantId ? store.get(plantId) : null;
+  const list = result.results || [];
+  const ok = list.length > 0;
+  const ident = { results: list.map((r) => ({ ...r, images: (r.images || []).slice(0, 1) })), chosen: 0 };
+  const dlg = sheet({
+    title: ok ? 'Welke is het?' : 'Niet herkend',
+    saveLabel: ok ? (cur ? 'Bewaar' : 'Bewaar plant') : 'Opnieuw',
+    body: `<img class="pphoto" src="${esc(thumb)}" alt="">
+      ${ok ? '<p class="hint">Kies de soort die het meest lijkt op jullie plant.</p>' : ''}
+      ${identHtml(ident, { pick: true })}
+      ${ok ? `<div class="psave">
+        <label>Naam<input name="name" value="${esc(v.naam || cur?.data.name || P.plantName(list[0]))}" required></label>
+        <label>Waar staat hij?<input name="room" value="${esc(v.kamer || cur?.data.room || '')}" list="plant-rooms"></label>
+        <datalist id="plant-rooms">${rooms().map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
+        <label>Om de hoeveel dagen water?<input type="number" name="waterCustom" min="1" max="90" inputmode="numeric" value="${esc(cur ? P.waterEvery(cur) || 7 : 7)}"></label>
+        <p class="hint">Twijfel je? De meeste kamerplanten: om de 7 dagen in de zomer, om de 10–14 dagen in de winter. Voel eerst of de grond droog is.</p>
+        <label>Laatst water gegeven<input type="date" name="lastWatered" value="${esc(cur?.data.lastWatered || D.today())}" max="${D.today()}"></label>
+      </div>` : ''}
+      <p class="hint small">Herkend door Pl@ntNet${result.remaining != null ? ` · nog ${esc(result.remaining)} gratis herkenningen vandaag` : ''}.</p>`,
+    onSave: (f) => {
+      if (!ok) { setTimeout(() => scanSheet(plantId, 'id'), 50); return; }
+      const i = +f.pick || 0;
+      const r = list[i];
+      const prev = cur?.data || {};
+      const entry = { at: new Date().toISOString(), by: device.me || '', thumb, ident: { ...ident, chosen: i } };
+      const data = {
+        ...prev,
+        name: f.name.trim() || P.plantName(r),
+        species: P.plantName(r), latin: r.latin, family: r.family || '',
+        room: f.room.trim(), photo: thumb,
+        waterCustom: Math.max(1, +f.waterCustom || 7),
+        lastWatered: f.lastWatered || prev.lastWatered || '',
+        scans: [entry, ...(prev.scans || [])].slice(0, 4),
+        created: prev.created || new Date().toISOString(),
+      };
+      if (cur) store.put('plant', data, cur.id); else store.put('plant', data);
+      toast(cur ? 'Bewaard' : `${data.name} toegevoegd aan jullie planten`);
+      if (current !== 'planten') go('planten');
+    },
+  });
+  dlg.addEventListener('change', (e) => {
+    if (e.target.name !== 'pick') return;
+    dlg.querySelectorAll('.ident').forEach((x) => x.classList.toggle('on', x.contains(e.target)));
+    const nameInput = $('input[name=name]', dlg);
+    const r = list[+e.target.value];
+    if (nameInput && !v.naam && !cur) nameInput.value = P.plantName(r);
+  });
+  dlg.scrollTop = 0;
 }
 
 function resultSheet({ report, thumb, values: v, plantId }) {
@@ -1126,10 +1302,10 @@ function plantSheet(id) {
         <button type="button" class="pill ghost-neutral" data-p-edit>Bewerk</button>
       </div>
       ${last ? `<h4 class="psection">Laatste scan · ${esc(D.dayLabel(last.at.slice(0, 10)).toLowerCase())}${last.by ? ` door ${esc(last.by)}` : ''}</h4>
-        ${last.note ? `<p class="hint">Jullie vraag: ${esc(last.note)}</p>` : ''}${reportHtml(last.report)}` : '<p class="hint">Nog niet gescand.</p>'}
+        ${last.note ? `<p class="hint">Jullie vraag: ${esc(last.note)}</p>` : ''}${last.report ? reportHtml(last.report) : identHtml(last.ident)}` : '<p class="hint">Nog niet gescand.</p>'}
       ${older.length ? `<h4 class="psection">Eerdere scans</h4>${older.map((s) => `<details class="pold">
         <summary><img src="${esc(s.thumb)}" alt=""> ${esc(D.dayLabel(s.at.slice(0, 10)).toLowerCase())} ${statusTag(s.report?.gezondheid?.status)}</summary>
-        ${reportHtml(s.report)}</details>`).join('')}` : ''}`,
+        ${s.report ? reportHtml(s.report) : identHtml(s.ident)}</details>`).join('')}` : ''}`,
     onSave: () => {},
     onDelete: () => {
       store.remove(id);
@@ -1181,7 +1357,7 @@ const PlantView = {
     if (!all.length) {
       $('[data-region]', el).innerHTML = `<div class="empty pempty">${icons.leaf}
         <p><b>Nog geen planten</b></p>
-        <p>Maak een foto van een kamerplant. De app herkent de soort, kijkt of hij gezond is (gele bladeren, schimmel, beestjes), of de plek goed is, en houdt bij wanneer hij water nodig heeft.</p></div>`;
+        <p>Maak een foto van een kamerplant. Met <b>Soort herkennen</b> (gratis, via Pl@ntNet) weet je meteen welke plant het is. De <b>plantendokter</b> kijkt ook of hij gezond is en of de plek goed is. De app houdt bij wanneer hij water nodig heeft.</p></div>`;
       return;
     }
     const thirsty = thirstyPlants();
