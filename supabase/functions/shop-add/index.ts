@@ -20,7 +20,17 @@ function reply(status: number, text: string) {
 }
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
-const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+// Nieuwe projecten hebben geheime sleutels (sb_secret_…) in SUPABASE_SECRET_KEYS (JSON);
+// de oude service_role-sleutel werkt niet meer als de legacy-sleutels uit staan.
+function secretKey() {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const k = keys.default ?? Object.values(keys)[0];
+    if (k) return String(k);
+  } catch { /* geen nieuwe sleutels */ }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+}
+const KEY = secretKey();
 
 function headers(extra: Record<string, string> = {}) {
   const h: Record<string, string> = { apikey: KEY, 'Content-Type': 'application/json', ...extra };
@@ -74,7 +84,10 @@ Deno.serve(async (req) => {
 
   // Code controleren tegen de hashes in de instellingen.
   const sres = await fetch(`${URL_}/rest/v1/records?id=eq.settings&select=data`, { headers: headers() });
-  if (!sres.ok) return reply(502, 'Kon de lijst niet bereiken');
+  if (!sres.ok) {
+    console.error('settings ophalen mislukt', sres.status, await sres.text());
+    return reply(502, `Kon de lijst niet bereiken (fout ${sres.status})`);
+  }
   const settings = (await sres.json())[0]?.data ?? {};
   const hash = await sha256(token);
   const code = (settings.quickAdd ?? []).find((c: { hash: string }) => c.hash === hash);
@@ -113,7 +126,10 @@ Deno.serve(async (req) => {
     const ires = await fetch(`${URL_}/rest/v1/records`, {
       method: 'POST', headers: headers({ Prefer: 'return=minimal' }), body: JSON.stringify(rows),
     });
-    if (!ires.ok) return reply(502, 'Opslaan mislukt, probeer het nog eens');
+    if (!ires.ok) {
+      console.error('opslaan mislukt', ires.status, await ires.text());
+      return reply(502, `Opslaan mislukt (fout ${ires.status}), probeer het nog eens`);
+    }
   }
 
   const parts = [];
@@ -137,6 +153,9 @@ async function addChores(text: string, by: string) {
   const res = await fetch(`${URL_}/rest/v1/records`, {
     method: 'POST', headers: headers({ Prefer: 'return=minimal' }), body: JSON.stringify(rows),
   });
-  if (!res.ok) return reply(502, 'Opslaan mislukt, probeer het nog eens');
+  if (!res.ok) {
+    console.error('taak opslaan mislukt', res.status, await res.text());
+    return reply(502, `Opslaan mislukt (fout ${res.status}), probeer het nog eens`);
+  }
   return reply(200, `${joinNames(titles)} ${titles.length === 1 ? 'staat' : 'staan'} bij de taken.`);
 }
