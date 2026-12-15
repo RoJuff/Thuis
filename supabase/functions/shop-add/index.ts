@@ -1,0 +1,115 @@
+// Zet iets op de boodschappenlijst vanuit de Opdrachten-app (widget op het beginscherm, Siri, actieknop).
+// De opdracht stuurt een persoonlijke code mee die je in de app maakt (Meer → Snel toevoegen).
+// In de database staat alleen een hash van die code; intrekken kan in de app.
+//
+// Aanroep: POST met JSON { "token": "thuis_…", "tekst": "melk, brood, 2 uien" }
+// Antwoord: platte tekst, bedoeld voor een melding ("Melk en brood staan op de lijst").
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-thuis-token',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const MAX_ITEMS = 20;
+const MAX_LEN = 80;
+
+function reply(status: number, text: string) {
+  return new Response(text, { status, headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' } });
+}
+
+const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
+const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+
+function headers(extra: Record<string, string> = {}) {
+  const h: Record<string, string> = { apikey: KEY, 'Content-Type': 'application/json', ...extra };
+  // Oude service_role-sleutels zijn JWT's en moeten ook als Bearer mee; nieuwe sb_secret-sleutels niet.
+  if (KEY.startsWith('eyJ')) h.Authorization = `Bearer ${KEY}`;
+  return h;
+}
+
+async function sha256(s: string) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function splitItems(text: string) {
+  return text
+    .split(/[\n,;]+/)
+    .map((s) => s.replace(/^\s*[-•*]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, MAX_LEN))
+    .filter(Boolean)
+    .slice(0, MAX_ITEMS);
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function joinNames(names: string[]) {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} en ${names[names.length - 1]}`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (req.method !== 'POST') return reply(405, 'Alleen POST');
+  if (!URL_ || !KEY) return reply(500, 'Functie is niet goed ingesteld');
+
+  let token = req.headers.get('x-thuis-token') ?? '';
+  let text = '';
+  const raw = await req.text();
+  try {
+    const body = JSON.parse(raw);
+    token = String(body.token ?? token);
+    text = String(body.tekst ?? body.text ?? '');
+  } catch {
+    text = raw;
+  }
+  token = token.trim();
+  if (!token) return reply(401, 'Code ontbreekt in de opdracht');
+
+  // Code controleren tegen de hashes in de instellingen.
+  const sres = await fetch(`${URL_}/rest/v1/records?id=eq.settings&select=data`, { headers: headers() });
+  if (!sres.ok) return reply(502, 'Kon de lijst niet bereiken');
+  const settings = (await sres.json())[0]?.data ?? {};
+  const hash = await sha256(token);
+  const code = (settings.quickAdd ?? []).find((c: { hash: string }) => c.hash === hash);
+  if (!code) return reply(401, 'Deze code werkt niet (meer). Maak een nieuwe in Thuis → Meer.');
+
+  const items = splitItems(text);
+  if (!items.length) return reply(400, 'Er stond niets in');
+
+  // Wat al open op de lijst staat niet dubbel zetten.
+  const ores = await fetch(`${URL_}/rest/v1/records?kind=eq.shop&select=data`, { headers: headers() });
+  const open = new Set<string>();
+  if (ores.ok) {
+    for (const r of await ores.json()) if (!r.data?.done) open.add(String(r.data?.name ?? '').toLowerCase());
+  }
+
+  const now = new Date().toISOString();
+  const added: string[] = [];
+  const already: string[] = [];
+  const rows = [];
+  for (const it of items) {
+    const name = cap(it);
+    if (open.has(name.toLowerCase())) { already.push(name); continue; }
+    open.add(name.toLowerCase());
+    added.push(name);
+    rows.push({
+      id: crypto.randomUUID(),
+      kind: 'shop',
+      // Categorie en hoeveelheid ("2 uien") bepaalt de app zelf bij het tonen.
+      data: { name, qty: null, unit: '', cat: '', note: '', done: false, created: now, by: code.name ?? '' },
+      updated_at: now,
+    });
+  }
+  if (rows.length) {
+    const ires = await fetch(`${URL_}/rest/v1/records`, {
+      method: 'POST', headers: headers({ Prefer: 'return=minimal' }), body: JSON.stringify(rows),
+    });
+    if (!ires.ok) return reply(502, 'Opslaan mislukt, probeer het nog eens');
+  }
+
+  const parts = [];
+  if (added.length) parts.push(`${joinNames(added)} ${added.length === 1 ? 'staat' : 'staan'} op de lijst`);
+  if (already.length) parts.push(`${joinNames(already)} ${already.length === 1 ? 'stond' : 'stonden'} er al op`);
+  return reply(200, `${parts.join('; ')}.`);
+});

@@ -11,7 +11,11 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
 - **Boodschappen**: toevoegen, afvinken ("in het mandje") en in één keer wissen. Ongedaan maken kan.
   De lijst is ingedeeld in winkelcategorieën (groente, vlees, zuivel …). Plak een hele lijst in één keer
   (ook uit een recept of chat): de app splitst die op en deelt alles automatisch in. Suggesties van wat je vaak haalt
-  kun je met × vergeten.
+  kun je met × vergeten. Met **Delen of PDF** kopieer je de lijst als tekst, deel je hem als bericht of stuur je hem
+  als nette PDF (per afdeling, met afvinkvakjes) naar iemand anders. Afdrukken kan ook.
+- **Snel toevoegen vanaf je beginscherm**: met een opdracht in de app Opdrachten zet je iets op de lijst zonder de app te openen,
+  via een widget op je beginscherm, het toegangsscherm, de actieknop of “Hé Siri, boodschap”. Instellen doe je in **Meer**;
+  daar staat ook stap voor stap hoe je de opdracht maakt. Elke persoon krijgt een eigen code die je kunt intrekken.
 - **Weekmenu**: kies het aantal dagen, maaltijden (ontbijt/lunch/diner), personen en voorkeuren. Per maaltijd krijg je
   2 opties; als alles gekozen is, maakt de app de boodschappenlijst (hoeveelheden opgeteld en omgerekend).
   Eerdere weken blijven zichtbaar, en jullie kunnen eigen recepten toevoegen.
@@ -69,6 +73,13 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    *Mijn account → Instellingen* en maak een API-sleutel (500 herkenningen per dag gratis). Zet die sleutel in Supabase
    bij **Edge Functions → Secrets** als `PLANTNET_API_KEY`. De functie `plant-id` (in `supabase/functions/plant-id`)
    stuurt de foto's dan naar Pl@ntNet; de sleutel komt nooit in de app zelf.
+
+8. **Snel toevoegen (optioneel)**: zet de functie `shop-add` online. Die ontvangt wat je in de opdracht intypt of inspreekt
+   en zet het op de lijst. Hij controleert zelf de persoonlijke code; in de database staat alleen een hash daarvan.
+   ```sh
+   supabase functions deploy shop-add --no-verify-jwt --project-ref <jouw-project-ref>
+   ```
+   Daarna in de app: **Meer → Snel toevoegen vanaf je beginscherm → Instellen**.
 
 ### 2. App koppelen
 
