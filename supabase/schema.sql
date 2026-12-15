@@ -13,6 +13,8 @@ create index if not exists records_kind_idx on public.records (kind);
 -- Alleen ingelogde gebruikers (jij en Isabel) mogen lezen en schrijven.
 revoke all on public.records from anon;
 grant select, insert, update, delete on public.records to authenticated;
+-- Voor serverfuncties (bijv. shop-add, snel toevoegen vanaf het beginscherm).
+grant select, insert, update, delete on public.records to service_role;
 alter table public.records enable row level security;
 
 drop policy if exists "huishouden leest" on public.records;
