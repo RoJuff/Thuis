@@ -496,3 +496,4 @@ form.busy .fields > :not(.scanning) { opacity: .45; pointer-events: none; }
 .steps-list li { margin-bottom: 6px; }
 .quick-codes { margin-bottom: 10px; }
 .danger-link { color: var(--danger); }
+.fields h4 { margin: 10px 0 0; font-size: 15px; }
