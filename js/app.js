@@ -2094,7 +2094,8 @@ function showQuickCode(token) {
       <h4>Opdracht 2: Taak</h4>
       <ol class="steps-list">
         <li>Houd <b>Boodschap</b> vast → <b>Dupliceer</b>, en noem de kopie <b>Taak</b>.</li>
-        <li>Verander in het veld <b>lijst</b> het woord <b>boodschappen</b> in <b>taken</b>.</li>
+        <li>Zet in <b>Haal inhoud van URL op</b> achter het adres: <b>?lijst=taken</b> (dus …/shop-add?lijst=taken).</li>
+        <li>Zeg erbij voor wie de taak is, bijvoorbeeld “Tado regelen voor Isabel”, “voor mij”, of “samen”.</li>
       </ol>
       <h4>Widget met twee knoppen</h4>
       <ol class="steps-list">
