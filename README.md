@@ -13,8 +13,8 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
   (ook uit een recept of chat): de app splitst die op en deelt alles automatisch in. Suggesties van wat je vaak haalt
   kun je met × vergeten. Met **Delen of PDF** kopieer je de lijst als tekst, deel je hem als bericht of stuur je hem
   als nette PDF (per afdeling, met afvinkvakjes) naar iemand anders. Afdrukken kan ook.
-- **Snel toevoegen vanaf je beginscherm**: met een opdracht in de app Opdrachten zet je iets op de lijst zonder de app te openen,
-  via een widget op je beginscherm, het toegangsscherm, de actieknop of “Hé Siri, boodschap”. Instellen doe je in **Meer**;
+- **Snel toevoegen vanaf je beginscherm**: een widget met twee knoppen, **Boodschap** en **Taak**. Tik, spreek in, en het staat
+  op de juiste lijst zonder de app te openen. Werkt ook via het toegangsscherm, de actieknop of “Hé Siri, boodschap/taak”. Instellen doe je in **Meer**;
   daar staat ook stap voor stap hoe je de opdracht maakt. Elke persoon krijgt een eigen code die je kunt intrekken.
 - **Weekmenu**: kies het aantal dagen, maaltijden (ontbijt/lunch/diner), personen en voorkeuren. Per maaltijd krijg je
   2 opties; als alles gekozen is, maakt de app de boodschappenlijst (hoeveelheden opgeteld en omgerekend).
@@ -74,8 +74,8 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    bij **Edge Functions → Secrets** als `PLANTNET_API_KEY`. De functie `plant-id` (in `supabase/functions/plant-id`)
    stuurt de foto's dan naar Pl@ntNet; de sleutel komt nooit in de app zelf.
 
-8. **Snel toevoegen (optioneel)**: zet de functie `shop-add` online. Die ontvangt wat je in de opdracht intypt of inspreekt
-   en zet het op de lijst. Hij controleert zelf de persoonlijke code; in de database staat alleen een hash daarvan.
+8. **Snel toevoegen (optioneel)**: zet de functie `shop-add` online. Die ontvangt wat je in de opdracht inspreekt
+   en zet het op de boodschappen- of takenlijst. Hij controleert zelf de persoonlijke code; in de database staat alleen een hash daarvan.
    ```sh
    supabase functions deploy shop-add --no-verify-jwt --project-ref <jouw-project-ref>
    ```

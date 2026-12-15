@@ -1,8 +1,9 @@
-// Zet iets op de boodschappenlijst vanuit de Opdrachten-app (widget op het beginscherm, Siri, actieknop).
+// Zet iets op de boodschappenlijst of de takenlijst vanuit de Opdrachten-app (widget op het beginscherm, Siri, actieknop).
 // De opdracht stuurt een persoonlijke code mee die je in de app maakt (Meer → Snel toevoegen).
 // In de database staat alleen een hash van die code; intrekken kan in de app.
 //
-// Aanroep: POST met JSON { "token": "thuis_…", "tekst": "melk, brood, 2 uien" }
+// Aanroep: POST met JSON { "token": "thuis_…", "tekst": "melk, brood en 2 uien", "lijst": "boodschappen" | "taken" }
+// Zonder "lijst" gaat het naar de boodschappen. Een taak komt als eenmalige taak voor vandaag op de lijst.
 // Antwoord: platte tekst, bedoeld voor een melding ("Melk en brood staan op de lijst").
 
 const cors = {
@@ -33,10 +34,13 @@ async function sha256(s: string) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Ingesproken tekst eindigt vaak met een punt en gebruikt "en" tussen artikelen.
+const clean = (s: string) => s.replace(/^\s*[-•*]\s*/, '').replace(/\s+/g, ' ').replace(/[.!?]+$/, '').trim();
+
 function splitItems(text: string) {
   return text
-    .split(/[\n,;]+/)
-    .map((s) => s.replace(/^\s*[-•*]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, MAX_LEN))
+    .split(/[\n,;]+|\s+en\s+/i)
+    .map((s) => clean(s).slice(0, MAX_LEN))
     .filter(Boolean)
     .slice(0, MAX_ITEMS);
 }
@@ -55,11 +59,13 @@ Deno.serve(async (req) => {
 
   let token = req.headers.get('x-thuis-token') ?? '';
   let text = '';
+  let list = 'boodschappen';
   const raw = await req.text();
   try {
     const body = JSON.parse(raw);
     token = String(body.token ?? token);
     text = String(body.tekst ?? body.text ?? '');
+    list = String(body.lijst ?? list).toLowerCase().trim();
   } catch {
     text = raw;
   }
@@ -73,6 +79,8 @@ Deno.serve(async (req) => {
   const hash = await sha256(token);
   const code = (settings.quickAdd ?? []).find((c: { hash: string }) => c.hash === hash);
   if (!code) return reply(401, 'Deze code werkt niet (meer). Maak een nieuwe in Thuis → Meer.');
+
+  if (list.startsWith('ta')) return addChores(text, code.name ?? '');
 
   const items = splitItems(text);
   if (!items.length) return reply(400, 'Er stond niets in');
@@ -113,3 +121,22 @@ Deno.serve(async (req) => {
   if (already.length) parts.push(`${joinNames(already)} ${already.length === 1 ? 'stond' : 'stonden'} er al op`);
   return reply(200, `${parts.join('; ')}.`);
 });
+
+// Taken: elke regel is één taak (komma's horen vaak bij de zin zelf), eenmalig, voor vandaag.
+async function addChores(text: string, by: string) {
+  const titles = text.split(/\n+/).map((s) => cap(clean(s)).slice(0, 120)).filter(Boolean).slice(0, MAX_ITEMS);
+  if (!titles.length) return reply(400, 'Er stond niets in');
+  const now = new Date().toISOString();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date());
+  const rows = titles.map((title) => ({
+    id: crypto.randomUUID(),
+    kind: 'chore',
+    data: { title, who: '', every: 'once', due: today, created: now, by },
+    updated_at: now,
+  }));
+  const res = await fetch(`${URL_}/rest/v1/records`, {
+    method: 'POST', headers: headers({ Prefer: 'return=minimal' }), body: JSON.stringify(rows),
+  });
+  if (!res.ok) return reply(502, 'Opslaan mislukt, probeer het nog eens');
+  return reply(200, `${joinNames(titles)} ${titles.length === 1 ? 'staat' : 'staan'} bij de taken.`);
+}

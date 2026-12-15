@@ -2074,17 +2074,29 @@ function showQuickCode(token) {
     body: `<p class="hint"><b>Bewaar de code nu in je opdracht:</b> hij wordt hierna niet meer getoond.</p>
       <div class="copy-field"><span>Adres</span><code>${esc(quickUrl())}</code><button type="button" class="pill" data-copy="${esc(quickUrl())}">Kopieer</button></div>
       <div class="copy-field"><span>Code</span><code>${esc(token)}</code><button type="button" class="pill" data-copy="${esc(token)}">Kopieer</button></div>
+      <h4>Opdracht 1: Boodschap</h4>
       <ol class="steps-list">
-        <li>Open de app <b>Opdrachten</b> en tik op <b>+</b>.</li>
-        <li>Voeg de actie <b>Vraag om invoer</b> toe. Vraag: “Wat moet er op de lijst?”</li>
+        <li>Open de app <b>Opdrachten</b> en tik op <b>+</b>. Noem de opdracht <b>Boodschap</b>.</li>
+        <li>Voeg de actie <b>Dicteer tekst</b> toe (stel taal in op Nederlands).</li>
         <li>Voeg <b>Haal inhoud van URL op</b> toe en plak het <b>adres</b> hierboven als URL.
           Tik op het pijltje: kies <b>Methode: POST</b> en <b>Hoofdtekst aanvraag: JSON</b>.</li>
-        <li>Voeg twee velden toe (type Tekst): <b>token</b> met de <b>code</b> hierboven, en <b>tekst</b> met de variabele <b>Gevraagde invoer</b>.</li>
-        <li>Voeg <b>Toon melding</b> toe met <b>Inhoud van URL</b>, zodat je ziet dat het gelukt is.</li>
-        <li>Noem de opdracht <b>Boodschap</b>.</li>
-        <li>Op je beginscherm: houd een lege plek vast → <b>Wijzig</b> → <b>Voeg widget toe</b> → <b>Opdrachten</b> → kies <b>Boodschap</b>.</li>
+        <li>Voeg drie velden toe (type Tekst): <b>token</b> met de <b>code</b> hierboven, <b>lijst</b> met <b>boodschappen</b>,
+          en <b>tekst</b> met de variabele <b>Gedicteerde tekst</b>.</li>
+        <li>Voeg <b>Toon melding</b> toe met <b>Inhoud van URL</b>, zodat je hoort of ziet dat het gelukt is.</li>
       </ol>
-      <p class="hint">Meerdere dingen tegelijk kan ook: “melk, brood, 2 uien”. De afdeling bepaalt de app zelf.</p>`,
+      <h4>Opdracht 2: Taak</h4>
+      <ol class="steps-list">
+        <li>Houd <b>Boodschap</b> vast → <b>Dupliceer</b>, en noem de kopie <b>Taak</b>.</li>
+        <li>Verander in het veld <b>lijst</b> het woord <b>boodschappen</b> in <b>taken</b>.</li>
+      </ol>
+      <h4>Widget met twee knoppen</h4>
+      <ol class="steps-list">
+        <li>Zet beide opdrachten in een eigen map in Opdrachten, bijvoorbeeld <b>Thuis</b>.</li>
+        <li>Op je beginscherm: houd een lege plek vast → <b>Wijzig</b> → <b>Voeg widget toe</b> → <b>Opdrachten</b> →
+          kies de <b>middelgrote</b> widget, tik erop en kies de map <b>Thuis</b>.</li>
+      </ol>
+      <p class="hint">Inspreken van meerdere boodschappen kan: “melk, brood en twee uien”. De afdeling bepaalt de app zelf.
+        Een taak komt als eenmalige taak voor vandaag op de lijst. Met Siri werkt het ook: “Hé Siri, boodschap” of “Hé Siri, taak”.</p>`,
     onSave: () => {},
   });
   dlg.addEventListener('click', async (e) => {
