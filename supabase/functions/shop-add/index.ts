@@ -72,13 +72,17 @@ Deno.serve(async (req) => {
   let list = 'boodschappen';
   const raw = await req.text();
   try {
-    const body = JSON.parse(raw);
+    // Veldnamen hoofdletterongevoelig: "Lijst" en "lijst" werken allebei.
+    const body = Object.fromEntries(Object.entries(JSON.parse(raw)).map(([k, v]) => [k.toLowerCase().trim(), v]));
     token = String(body.token ?? token);
     text = String(body.tekst ?? body.text ?? '');
-    list = String(body.lijst ?? list).toLowerCase().trim();
+    list = String(body.lijst ?? body.list ?? list).toLowerCase().trim();
   } catch {
     text = raw;
   }
+  // De lijst mag ook in het adres staan: …/shop-add?lijst=taken
+  const q = new URL(req.url).searchParams.get('lijst');
+  if (q) list = q.toLowerCase().trim();
   token = token.trim();
   if (!token) return reply(401, 'Code ontbreekt in de opdracht');
 
@@ -93,7 +97,7 @@ Deno.serve(async (req) => {
   const code = (settings.quickAdd ?? []).find((c: { hash: string }) => c.hash === hash);
   if (!code) return reply(401, 'Deze code werkt niet (meer). Maak een nieuwe in Thuis → Meer.');
 
-  if (list.startsWith('ta')) return addChores(text, code.name ?? '');
+  if (list.startsWith('ta')) return addChores(text, code.name ?? '', settings.people?.length === 2 ? settings.people : ['Isabel', 'Ik']);
 
   const items = splitItems(text);
   if (!items.length) return reply(400, 'Er stond niets in');
@@ -138,16 +142,40 @@ Deno.serve(async (req) => {
   return reply(200, `${parts.join('; ')}.`);
 });
 
+// Voor wie is de taak? Herkent "… voor Isabel", "voor Isabel …", "Isabel: …", "… samen" / "voor ons".
+function whoFrom(title: string, people: string[], me: string) {
+  const mine = title.match(/^(.+?)\s*,?\s+voor\s+(?:mij|mezelf|me)\s*$/i) ?? title.match(/^\s*voor\s+(?:mij|mezelf|me)\s*[:,-]?\s+(.+)$/i);
+  if (mine && me) return { who: me, title: mine[1].trim() };
+  const names = [...people.filter(Boolean), 'Samen'];
+  const esc = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const n of names) {
+    const e = esc(n);
+    const pats = [
+      new RegExp(`^\\s*${e}\\s*[:,-]\\s*(.+)$`, 'i'),
+      new RegExp(`^\\s*voor\\s+${e}\\s*[:,-]?\\s+(.+)$`, 'i'),
+      new RegExp(`^(.+?)\\s*,?\\s+voor\\s+${e}\\s*$`, 'i'),
+    ];
+    for (const re of pats) {
+      const m = title.match(re);
+      if (m) return { who: n, title: m[1].trim() };
+    }
+  }
+  const s = title.match(/^(.+?)\s*,?\s+(?:voor\s+ons|voor\s+allebei|samen)\s*$/i);
+  if (s) return { who: 'Samen', title: s[1].trim() };
+  return { who: '', title };
+}
+
 // Taken: elke regel is één taak (komma's horen vaak bij de zin zelf), eenmalig, voor vandaag.
-async function addChores(text: string, by: string) {
-  const titles = text.split(/\n+/).map((s) => cap(clean(s)).slice(0, 120)).filter(Boolean).slice(0, MAX_ITEMS);
-  if (!titles.length) return reply(400, 'Er stond niets in');
+async function addChores(text: string, by: string, people: string[]) {
+  const items = text.split(/\n+/).map((s) => whoFrom(clean(s), people, by)).map((x) => ({ ...x, title: cap(x.title).slice(0, 120) }))
+    .filter((x) => x.title).slice(0, MAX_ITEMS);
+  if (!items.length) return reply(400, 'Er stond niets in');
   const now = new Date().toISOString();
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date());
-  const rows = titles.map((title) => ({
+  const rows = items.map(({ title, who }) => ({
     id: crypto.randomUUID(),
     kind: 'chore',
-    data: { title, who: '', every: 'once', due: today, created: now, by },
+    data: { title, who, every: 'once', due: today, created: now, by },
     updated_at: now,
   }));
   const res = await fetch(`${URL_}/rest/v1/records`, {
@@ -157,5 +185,6 @@ async function addChores(text: string, by: string) {
     console.error('taak opslaan mislukt', res.status, await res.text());
     return reply(502, `Opslaan mislukt (fout ${res.status}), probeer het nog eens`);
   }
-  return reply(200, `${joinNames(titles)} ${titles.length === 1 ? 'staat' : 'staan'} bij de taken.`);
+  const who = items.length === 1 && items[0].who ? ` voor ${items[0].who}` : '';
+  return reply(200, `${joinNames(items.map((x) => x.title))} ${items.length === 1 ? 'staat' : 'staan'} bij de taken${who}.`);
 }
