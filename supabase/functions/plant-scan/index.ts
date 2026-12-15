@@ -158,27 +158,36 @@ Deno.serve(async (req) => {
     { type: 'text', text: `${context}\n\nMaak het plantrapport.` },
   ];
 
-  let res: Response;
-  try {
-    res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: Deno.env.get('ANTHROPIC_MODEL') || 'claude-sonnet-5-5',
-        max_tokens: 3000,
-        system: SYSTEM,
-        tools: [REPORT_TOOL],
-        tool_choice: { type: 'tool', name: REPORT_TOOL.name },
-        messages: [{ role: 'user', content }],
-      }),
-    });
-  } catch (e) {
-    return reply(502, { error: `plantendokter niet bereikbaar: ${e}` });
+  // Nieuwere modellen staan niet toe dat je een tool afdwingt (tool_choice "tool"/"any").
+  // Daarom vragen we het met tool_choice "auto" en een duidelijke opdracht, en proberen we het zo nodig één keer opnieuw.
+  const messages: unknown[] = [{ role: 'user', content: [...content.slice(0, -1), { type: 'text', text: `${context}\n\nMaak het plantrapport en lever het uitsluitend aan via de tool ${REPORT_TOOL.name}.` }] }];
+  let report: unknown = null;
+  for (let attempt = 0; attempt < 2 && !report; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: Deno.env.get('ANTHROPIC_MODEL') || 'claude-sonnet-5-5',
+          max_tokens: 8000,
+          system: `${SYSTEM}\n\nGeef je antwoord altijd door de tool ${REPORT_TOOL.name} aan te roepen, nooit als losse tekst.`,
+          tools: [REPORT_TOOL],
+          tool_choice: { type: 'auto' },
+          messages,
+        }),
+      });
+    } catch (e) {
+      return reply(502, { error: `plantendokter niet bereikbaar: ${e}` });
+    }
+    const out = await res.json().catch(() => null);
+    if (!res.ok) return reply(502, { error: `plantendokter gaf een fout (${res.status}): ${out?.error?.message ?? ''}`.trim() });
+    report = out?.content?.find((c: { type: string; name?: string }) => c.type === 'tool_use' && c.name === REPORT_TOOL.name)?.input ?? null;
+    if (!report && out?.content?.length) {
+      messages.push({ role: 'assistant', content: out.content });
+      messages.push({ role: 'user', content: [{ type: 'text', text: `Roep nu de tool ${REPORT_TOOL.name} aan met het volledige rapport.` }] });
+    }
   }
-  const out = await res.json().catch(() => null);
-  if (!res.ok) return reply(502, { error: `plantendokter gaf een fout (${res.status}): ${out?.error?.message ?? ''}`.trim() });
-
-  const report = out?.content?.find((c: { type: string }) => c.type === 'tool_use')?.input;
   if (!report) return reply(502, { error: 'geen rapport ontvangen, probeer het nog eens' });
   return reply(200, { report });
 });
