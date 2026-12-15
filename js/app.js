@@ -2022,9 +2022,14 @@ function accountCard() {
   </section>`;
 }
 
+// iOS negeert user-scalable=no soms; knijpen om te zoomen blokkeren we daarom ook zo.
+document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+
 // ---------- Snel toevoegen via de Opdrachten-app (widget, Siri, actieknop) ----------
 
 const quickCodes = () => store.get('settings')?.data?.quickAdd || [];
+// webapp:// opent de app op het beginscherm (iOS 26) in plaats van Safari.
+const appUrl = () => `webapp://${location.host}${location.pathname}`;
 const quickUrl = () => `${(window.THUIS_CONFIG?.SUPABASE_URL || '').replace(/\/$/, '')}/functions/v1/shop-add`;
 
 async function sha256hex(str) {
@@ -2083,7 +2088,9 @@ function showQuickCode(token) {
         <li>Voeg drie velden toe (type Tekst): <b>token</b> met de <b>code</b> hierboven, <b>lijst</b> met <b>boodschappen</b>,
           en <b>tekst</b> met de variabele <b>Gedicteerde tekst</b>.</li>
         <li>Voeg <b>Toon melding</b> toe met <b>Inhoud van URL</b>, zodat je hoort of ziet dat het gelukt is.</li>
+        <li>Voeg als laatste <b>Open URL</b> toe met dit adres, zodat daarna Thuis opent in plaats van Opdrachten:</li>
       </ol>
+      <div class="copy-field"><span>Adres om Thuis te openen</span><code>${esc(appUrl())}</code><button type="button" class="pill" data-copy="${esc(appUrl())}">Kopieer</button></div>
       <h4>Opdracht 2: Taak</h4>
       <ol class="steps-list">
         <li>Houd <b>Boodschap</b> vast → <b>Dupliceer</b>, en noem de kopie <b>Taak</b>.</li>

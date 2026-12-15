@@ -497,3 +497,7 @@ form.busy .fields > :not(.scanning) { opacity: .45; pointer-events: none; }
 .quick-codes { margin-bottom: 10px; }
 .danger-link { color: var(--danger); }
 .fields h4 { margin: 10px 0 0; font-size: 15px; }
+
+/* Niet inzoomen door per ongeluk dubbeltikken of knijpen. */
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
+button, a, input, select, textarea, label { touch-action: manipulation; }
