@@ -8,6 +8,7 @@ import { STEPS } from './steps.js';
 import { VERSION, BUILD, BUILD_DATE } from './version.js';
 import * as P from './plants.js';
 import * as B from './baby.js';
+import * as S from './share.js';
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -59,6 +60,7 @@ const icons = {
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
   baby: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 5.5c-.2-1.7 1.2-2.8 2.6-2.2"/><path d="M9.4 12.3v.2M14.6 12.3v.2"/><path d="M9.8 15.7c1.3 1.1 3.1 1.1 4.4 0"/></svg>',
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 3.5v11M8 7.5l4-4 4 4"/><path d="M7 10.5H6a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5h-1"/></svg>',
 };
 const catSelect = (name, value) => select(name, CATEGORIES.map((c) => [c.id, `${c.icon} ${c.name}`]), value);
 
@@ -329,6 +331,7 @@ function bindShop(el) {
     const s = e.target.closest('[data-suggest]');
     if (s) return addShop(s.dataset.suggest);
     if (e.target.closest('[data-paste]')) return pasteSheet();
+    if (e.target.closest('[data-share]')) return shareSheet();
     if (e.target.closest('[data-clear]')) {
       const done = shopItems().done;
       done.forEach((i) => store.remove(i.id));
@@ -340,17 +343,97 @@ function bindShop(el) {
 // Sorteer op artikel, niet op de hoeveelheid ervoor ("500 g kipfilet" → "kipfilet").
 const sortKey = (name) => name.toLowerCase().replace(/^[\d.,½¼¾]+\s*(g|gr|kg|ml|l|liter|st|stuks?|bakjes?|blikken|blik|pakken|pak|plakken|plak|tenen|teen|zakjes?|zakken|el|tl|bos)?\.?\s+/, '');
 
+// Artikelen die via de Opdrachten-app binnenkomen hebben nog geen categorie: die bepalen we hier.
+const shopCat = (it) => (CAT[it.data.cat] ? it.data.cat : learnedCat(itemParts(it).name) || categorize(itemParts(it).name));
+
 function groupedShopHtml(todo) {
   if (!todo.length) return '<p class="empty">De lijst is leeg. 🎉</p>';
   const by = new Map();
   for (const it of todo) {
-    const c = CAT[it.data.cat] ? it.data.cat : categorize(it.data.name);
+    const c = shopCat(it);
     if (!by.has(c)) by.set(c, []);
     by.get(c).push(it);
   }
   return CATEGORIES.filter((c) => by.has(c.id)).map((c) => `
     <section class="cat-group"><h3>${c.icon} ${esc(c.name)} · ${by.get(c.id).length}</h3>
       <ul class="list">${by.get(c.id).sort((a, b) => sortKey(itemParts(a).name).localeCompare(sortKey(itemParts(b).name), 'nl')).map(shopRow).join('')}</ul></section>`).join('');
+}
+
+// ---------- Lijst delen: kopiëren, delen, PDF ----------
+
+function shopGroups() {
+  const by = new Map();
+  for (const it of shopItems().todo) {
+    const c = shopCat(it);
+    if (!by.has(c)) by.set(c, []);
+    by.get(c).push(it);
+  }
+  return CATEGORIES.filter((c) => by.has(c.id)).map((c) => ({
+    name: c.name, icon: c.icon,
+    items: by.get(c.id)
+      .sort((a, b) => sortKey(itemParts(a).name).localeCompare(sortKey(itemParts(b).name), 'nl'))
+      .map((it) => { const p = itemParts(it); return { qty: fmtQty(p.qty, p.unit), name: p.name, note: it.data.note || '' }; }),
+  }));
+}
+
+const shareDate = () => new Date().toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' });
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* oude browser */ }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.append(ta); ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  return ok;
+}
+
+function shareSheet() {
+  const groups = shopGroups();
+  if (!groups.length) return toast('De lijst is leeg');
+  const n = groups.reduce((a, g) => a + g.items.length, 0);
+  const text = S.listText(groups, `Boodschappenlijst · ${shareDate()}`);
+  const dlg = sheet({
+    title: 'Lijst delen',
+    saveLabel: 'Klaar',
+    body: `<p class="hint">${n} ${n === 1 ? 'artikel' : 'artikelen'} die nog gehaald moeten worden, per afdeling.</p>
+      <div class="share-actions">
+        <button type="button" class="pill big" data-s="copy">${icons.paste} Kopieer als tekst</button>
+        ${navigator.share ? `<button type="button" class="pill big" data-s="text">${icons.share} Deel als bericht</button>` : ''}
+        <button type="button" class="pill big" data-s="pdf">${icons.share} Deel als PDF</button>
+        <button type="button" class="pill big ghost-neutral" data-s="print">Afdrukken</button>
+      </div>
+      <pre class="share-preview">${esc(text)}</pre>`,
+    onSave: () => {},
+  });
+  dlg.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-s]');
+    if (!b) return;
+    const kind = b.dataset.s;
+    if (kind === 'copy') return toast((await copyText(text)) ? 'Gekopieerd: plak het in een bericht' : 'Kopiëren lukte niet');
+    if (kind === 'text') return navigator.share({ title: 'Boodschappenlijst', text }).catch(() => {});
+    if (kind === 'print') { dlg.close(); dlg.remove(); return printShop(groups); }
+    if (kind === 'pdf') {
+      const blob = S.listPdf(groups, 'Boodschappenlijst', `${capitalize(shareDate())} · ${n} ${n === 1 ? 'artikel' : 'artikelen'}`);
+      const file = new File([blob], `Boodschappenlijst ${new Date().toISOString().slice(0, 10)}.pdf`, { type: 'application/pdf' });
+      if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], title: 'Boodschappenlijst' }).catch(() => {});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file); a.download = file.name;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+  });
+}
+
+function printShop(groups) {
+  const div = document.createElement('div');
+  div.id = 'print';
+  div.innerHTML = `<h1>Boodschappenlijst</h1><p class="pdate">${esc(capitalize(shareDate()))}</p>
+    ${groups.map((g) => `<section class="pshop"><h2>${g.icon} ${esc(g.name)}</h2><ul>${g.items.map((it) => `<li><span class="pbox"></span>${it.qty ? `<b>${esc(it.qty)}</b> ` : ''}${esc(it.name)}${it.note ? ` <i>${esc(it.note)}</i>` : ''}</li>`).join('')}</ul></section>`).join('')}`;
+  document.body.append(div);
+  const done = () => { div.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 150);
 }
 
 const chipsHtml = (sug) => (sug.length ? `<div class="chips"><span class="chips-label">Vaak gehaald · tik op × om te vergeten</span>${sug.slice(0, 10)
@@ -367,6 +450,7 @@ const ShopView = {
     const sug = suggestions();
     $('#shop-history', el).innerHTML = sug.map((s) => `<option value="${esc(s.name)}">`).join('');
     $('[data-region]', el).innerHTML = `
+      ${todo.length ? `<div class="shop-tools"><span>${todo.length} te halen</span><button class="link" data-share>${icons.share} Delen of PDF</button></div>` : ''}
       ${groupedShopHtml(todo)}
       ${chipsHtml(sug)}
       ${done.length ? `<div class="section-head"><h3>In het mandje · ${done.length}</h3>
@@ -1938,6 +2022,77 @@ function accountCard() {
   </section>`;
 }
 
+// ---------- Snel toevoegen via de Opdrachten-app (widget, Siri, actieknop) ----------
+
+const quickCodes = () => store.get('settings')?.data?.quickAdd || [];
+const quickUrl = () => `${(window.THUIS_CONFIG?.SUPABASE_URL || '').replace(/\/$/, '')}/functions/v1/shop-add`;
+
+async function sha256hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function quickAddCard() {
+  const codes = quickCodes();
+  return `<section class="card">
+    <h3>Snel toevoegen vanaf je beginscherm</h3>
+    <p class="hint">Met een opdracht in de app Opdrachten zet je iets op de lijst zonder Thuis te openen:
+      met een widget op je beginscherm, op het toegangsscherm, met de actieknop of met “Hé Siri, boodschap”.</p>
+    ${store.cloud ? `
+      ${codes.length ? `<ul class="list quick-codes">${codes.map((c) => `<li class="row"><span class="row-main"><span class="title">Code van ${esc(c.name || '—')}</span>
+        <span class="sub">Gemaakt op ${esc(new Date(c.created).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }))}</span></span>
+        <button class="link danger-link" data-revoke="${esc(c.hash)}">Intrekken</button></li>`).join('')}</ul>` : ''}
+      <button class="pill" data-quick-new>${icons.plus} ${codes.length ? 'Nog een code maken' : 'Instellen'}</button>`
+    : '<p class="hint">Dit werkt alleen als de app gekoppeld is aan Supabase.</p>'}
+  </section>`;
+}
+
+function newQuickCode() {
+  const p = people();
+  sheet({
+    title: 'Snel toevoegen',
+    saveLabel: 'Maak code',
+    body: `<p class="hint">Je krijgt een persoonlijke code die je één keer in de opdracht plakt. Ieder apparaat of ieder persoon kan een eigen code hebben;
+      intrekken kan hier altijd.</p>
+      <label>Voor wie?${select('name', p.map((x) => [x, x]), device.me && p.includes(device.me) ? device.me : p[1])}</label>`,
+    onSave: (v) => {
+      const bytes = crypto.getRandomValues(new Uint8Array(24));
+      const token = `thuis_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+      sha256hex(token).then((hash) => {
+        const cur = store.get('settings')?.data || {};
+        store.put('settings', { ...cur, quickAdd: [...(cur.quickAdd || []), { hash, name: v.name, created: new Date().toISOString() }] }, 'settings');
+        showQuickCode(token);
+      });
+    },
+  });
+}
+
+function showQuickCode(token) {
+  const dlg = sheet({
+    title: 'Opdracht maken',
+    saveLabel: 'Klaar',
+    body: `<p class="hint"><b>Bewaar de code nu in je opdracht:</b> hij wordt hierna niet meer getoond.</p>
+      <div class="copy-field"><span>Adres</span><code>${esc(quickUrl())}</code><button type="button" class="pill" data-copy="${esc(quickUrl())}">Kopieer</button></div>
+      <div class="copy-field"><span>Code</span><code>${esc(token)}</code><button type="button" class="pill" data-copy="${esc(token)}">Kopieer</button></div>
+      <ol class="steps-list">
+        <li>Open de app <b>Opdrachten</b> en tik op <b>+</b>.</li>
+        <li>Voeg de actie <b>Vraag om invoer</b> toe. Vraag: “Wat moet er op de lijst?”</li>
+        <li>Voeg <b>Haal inhoud van URL op</b> toe en plak het <b>adres</b> hierboven als URL.
+          Tik op het pijltje: kies <b>Methode: POST</b> en <b>Hoofdtekst aanvraag: JSON</b>.</li>
+        <li>Voeg twee velden toe (type Tekst): <b>token</b> met de <b>code</b> hierboven, en <b>tekst</b> met de variabele <b>Gevraagde invoer</b>.</li>
+        <li>Voeg <b>Toon melding</b> toe met <b>Inhoud van URL</b>, zodat je ziet dat het gelukt is.</li>
+        <li>Noem de opdracht <b>Boodschap</b>.</li>
+        <li>Op je beginscherm: houd een lege plek vast → <b>Wijzig</b> → <b>Voeg widget toe</b> → <b>Opdrachten</b> → kies <b>Boodschap</b>.</li>
+      </ol>
+      <p class="hint">Meerdere dingen tegelijk kan ook: “melk, brood, 2 uien”. De afdeling bepaalt de app zelf.</p>`,
+    onSave: () => {},
+  });
+  dlg.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-copy]');
+    if (b) toast((await copyText(b.dataset.copy)) ? 'Gekopieerd' : 'Kopiëren lukte niet');
+  });
+}
+
 const MoreView = {
   title: 'Meer', icon: icons.more,
   mount(el) {
@@ -1974,6 +2129,13 @@ const MoreView = {
         } catch { /* geen service worker */ }
         location.reload();
       }
+      if (e.target.closest('[data-quick-new]')) newQuickCode();
+      const rv = e.target.closest('[data-revoke]');
+      if (rv && confirm('Deze code intrekken? De opdracht die hem gebruikt werkt dan niet meer.')) {
+        const cur = store.get('settings')?.data || {};
+        store.put('settings', { ...cur, quickAdd: (cur.quickAdd || []).filter((c) => c.hash !== rv.dataset.revoke) }, 'settings');
+        toast('Code ingetrokken');
+      }
       if (e.target.closest('[data-add-cal]')) calendarSheet(null);
       const c = e.target.closest('[data-cal]');
       if (c) calendarSheet(c.dataset.cal);
@@ -1990,6 +2152,7 @@ const MoreView = {
     const statusText = { lokaal: 'Alleen op dit apparaat (nog niet gekoppeld aan Supabase)', online: 'Gesynchroniseerd', offline: 'Offline — wijzigingen worden later verstuurd', verbinden: 'Verbinden…' }[store.status];
     $('[data-region]', el).innerHTML = `
       ${accountCard()}
+      ${quickAddCard()}
       <section class="card">
         <h3>Wie wonen hier?</h3>
         <form class="stack">
