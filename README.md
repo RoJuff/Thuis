@@ -81,6 +81,12 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    ```
    Daarna in de app: **Meer → Snel toevoegen vanaf je beginscherm → Instellen**.
 
+8. **Afspraken naar Apple Agenda (optioneel)**: maak op <https://account.apple.com> onder *Inloggen en beveiliging →
+   App-specifieke wachtwoorden* een wachtwoord aan. Zet in Supabase bij **Edge Functions → Secrets**
+   `ICLOUD_APPLE_ID` (e-mailadres van de Apple ID) en `ICLOUD_APP_PASSWORD`. Kies daarna in de app onder
+   **Meer → Mijn account → Afspraken naar Apple Agenda** de iCloud-agenda. De functie `apple-cal` zet afspraken via
+   CalDAV in die agenda; ze komen niet dubbel terug via de agenda-link.
+
 ### 2. App koppelen
 
 Vul die twee waarden in [`js/config.js`](js/config.js) in:

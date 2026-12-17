@@ -4,6 +4,7 @@ import { CATEGORIES, CAT, categorize, parseList, looksLikeList, capitalize } fro
 import { splitQty, fmtQty, addQty, UNITS, step as qtyStep } from './qty.js';
 import { BUILTIN_RECIPES, PANTRY, parseIngredient, formatAmount } from './recipes.js';
 import * as ICS from './ical.js';
+import * as AC from './applecal.js';
 import { STEPS } from './steps.js';
 import { VERSION, BUILD, BUILD_DATE } from './version.js';
 import * as P from './plants.js';
@@ -478,7 +479,8 @@ function externalEvents(from, to) {
       for (const k of extMemo.keys()) if (k.startsWith(`${cal.id}|`)) extMemo.delete(k);
       extMemo.set(key, ICS.expand(c.events, from, to));
     }
-    extMemo.get(key).forEach((o, i) => out.push({
+    // Afspraken die Thuis zelf naar iCloud stuurde, komen via de agenda-link terug: niet dubbel tonen.
+    extMemo.get(key).filter((o) => !o.uid?.startsWith('thuis-')).forEach((o, i) => out.push({
       id: `ext:${cal.id}:${i}`, ext: true, cal,
       data: { title: o.title, date: o.date, time: o.time, end: o.end, who: cal.data.who, note: [o.multi, o.location].filter(Boolean).join(' · ') },
     }));
@@ -507,6 +509,12 @@ function agendaDays(from, to) {
   }
   for (const list of map.values()) list.sort((a, b) => (a.data.time || '').localeCompare(b.data.time || ''));
   return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+// Melding als het doorzetten naar Apple Agenda niet lukte.
+function appleDone(err) {
+  if (err) toast(`Niet in Apple Agenda gezet: ${err.message}`);
+  render();
 }
 
 function showExternal(ev) {
@@ -542,13 +550,24 @@ function editEvent(id, presetDate) {
       <label>Notitie<textarea name="note" rows="2">${esc(d.note)}</textarea></label>`,
     onSave: (v) => {
       const data = { title: v.title.trim(), date: v.date, time: v.time, end: v.end, who: v.who, repeat: v.repeat, note: v.note.trim() };
-      if (ev) store.put('event', data, id); else store.put('event', data);
+      const rec = ev ? store.put('event', data, id) : store.put('event', data);
+      AC.enqueue(store, 'put', rec.id, appleDone);
     },
     onDelete: ev ? () => {
       store.remove(id);
-      toast('Afspraak verwijderd', () => store.put('event', ev.data, id));
+      AC.enqueue(store, 'delete', id, appleDone);
+      toast('Afspraak verwijderd', () => { store.put('event', ev.data, id); AC.enqueue(store, 'put', id, appleDone); });
     } : null,
   });
+}
+
+// Klein teken of de afspraak in Apple Agenda staat.
+function appleMark(ev) {
+  if (ev.ext || ev.leapEv || !AC.target(store)) return '';
+  const st = AC.status(ev.id);
+  if (st?.ok) return ' · <span class="apple-ok" title="Staat in Apple Agenda">✓ Apple</span>';
+  if (st && !st.ok) return ' · <span class="apple-err" title="${esc(st.error)}">⚠︎ niet in Apple</span>';
+  return '';
 }
 
 function eventRow(ev) {
@@ -556,7 +575,7 @@ function eventRow(ev) {
   const time = d.time ? `${d.time}${d.end ? `–${d.end}` : ''}` : 'Hele dag';
   return `<li class="row event ${whoClass(d.who)} ${ev.ext ? 'ext' : ''} ${ev.leapEv ? 'leapev' : ''}">
     <button class="row-main" data-event="${ev.id}">
-      <span class="time">${ev.leapEv ? '👶 Baby' : esc(time)}${ev.ext ? ` · ${esc(ev.cal.data.name)}` : ''}</span>
+      <span class="time">${ev.leapEv ? '👶 Baby' : esc(time)}${ev.ext ? ` · ${esc(ev.cal.data.name)}` : appleMark(ev)}</span>
       <span class="title">${esc(d.title)}${d.repeat && d.repeat !== 'none' ? `<i class="mini">${icons.repeat}</i>` : ''}</span>
       ${d.note ? `<span class="sub">${esc(d.note)}</span>` : ''}
     </button>
@@ -1999,6 +2018,73 @@ function calendarRow(cal) {
     <span class="title">${esc(cal.data.name)}</span><span class="sub ${c?.error ? 'error' : ''}">${esc(status)}</span></button>${whoTag(cal.data.who)}</li>`;
 }
 
+// ---------- Afspraken naar Apple Agenda (iCloud) ----------
+
+function appleCard() {
+  const t = AC.target(store);
+  const n = store.all('event').length;
+  const wait = AC.pending();
+  return `<h4>Afspraken naar Apple Agenda</h4>
+    ${t ? `<p>Afspraken die jullie in Thuis maken, komen ook in de iCloud-agenda <b>${esc(t.name)}</b>.
+        ${wait ? `<br><span class="hint">${wait} nog te versturen (zodra er verbinding is).</span>` : ''}</p>
+      <div class="buttons">
+        ${n ? `<button class="pill ghost-neutral" data-apple-all>Bestaande afspraken overzetten (${n})</button>` : ''}
+        <button class="pill ghost-neutral" data-apple-pick>Andere agenda</button>
+        <button class="pill ghost" data-apple-stop>Stoppen</button></div>`
+    : `<p class="hint">Zet afspraken uit Thuis automatisch in jullie gedeelde iCloud-agenda, zodat ze ook in de Agenda-app op iPhone, iPad en Mac staan.</p>
+      <button class="pill" data-apple-pick>${icons.cal} iCloud-agenda kiezen</button>
+      <details class="help"><summary>Eenmalig instellen</summary>
+        <p>1. Ga op <b>account.apple.com</b> naar <i>Inloggen en beveiliging → App-specifieke wachtwoorden</i> en maak er een aan (bijv. “Thuis”).</p>
+        <p>2. Zet in Supabase bij <i>Edge Functions → Secrets</i>: <code>ICLOUD_APPLE_ID</code> (het e-mailadres van die Apple ID) en <code>ICLOUD_APP_PASSWORD</code> (het app-specifieke wachtwoord).</p>
+        <p>3. Kies hierboven de agenda. Gebruik de Apple ID van degene die de gedeelde agenda heeft gemaakt, of iemand met bewerkrechten.</p>
+        <p class="hint">Met een app-specifiek wachtwoord kan iCloud-mail, -contacten en -agenda’s worden gelezen. Het staat alleen als geheim in Supabase; je kunt het op account.apple.com op elk moment intrekken.</p>
+      </details>`}`;
+}
+
+async function applePick() {
+  toast('iCloud-agenda’s ophalen…');
+  let cals;
+  try {
+    cals = (await AC.call(store, { action: 'list' })).calendars || [];
+  } catch (e) {
+    toast(e.code === 'no_credentials' ? 'Eerst instellen: zet ICLOUD_APPLE_ID en ICLOUD_APP_PASSWORD in Supabase (zie “Eenmalig instellen”).' : `Ophalen mislukt: ${e.message}`);
+    return;
+  }
+  const list = cals.filter((c) => c.writable);
+  if (!list.length) { toast('Geen iCloud-agenda gevonden waarin geschreven mag worden.'); return; }
+  const cur = AC.target(store)?.url;
+  const guess = cur || list.find((c) => /robino/i.test(c.name))?.url || list.find((c) => c.shared)?.url || list[0].url;
+  sheet({
+    title: 'Welke iCloud-agenda?',
+    saveLabel: 'Kies',
+    body: `<p class="hint">Afspraken uit Thuis komen in deze agenda. Kies jullie gedeelde agenda als Isabel ze ook moet zien.</p>
+      <div class="ident-list">${list.map((c, i) => `<label class="ident ${c.url === guess ? 'on' : ''}">
+        <input type="radio" name="cal" value="${i}" ${c.url === guess ? 'checked' : ''}>
+        <span class="cal-dot" style="background:${esc(c.color || '#888')}"></span>
+        <span class="ident-txt"><b>${esc(c.name)}</b>${c.shared ? '<small>gedeeld</small>' : ''}</span></label>`).join('')}</div>`,
+    onSave: (v) => {
+      const c = list[+v.cal || 0];
+      const st = store.get('settings')?.data || {};
+      store.put('settings', { ...st, appleCal: { url: c.url, name: c.name } }, 'settings');
+      toast(`Afspraken gaan voortaan naar “${c.name}”`);
+      render();
+    },
+  });
+  document.querySelector('dialog.sheet:last-of-type')?.addEventListener('change', (e) => {
+    if (e.target.name !== 'cal') return;
+    e.currentTarget.querySelectorAll('.ident').forEach((x) => x.classList.toggle('on', x.contains(e.target)));
+  });
+}
+
+function appleAll() {
+  const today = D.today();
+  // Alleen afspraken vanaf vandaag, en herhalende afspraken.
+  const evs = store.all('event').filter((e) => e.data.date >= today || (e.data.repeat && e.data.repeat !== 'none'));
+  evs.forEach((e) => AC.enqueue(store, 'put', e.id));
+  toast(`${evs.length} afspraken worden overgezet…`);
+  AC.flush(store, (err) => { toast(err ? `Niet alles gelukt: ${err.message}` : 'Bestaande afspraken staan nu in Apple Agenda'); render(); });
+}
+
 function accountCard() {
   if (!store.cloud) {
     return `<section class="card"><h3>Mijn account</h3>
@@ -2017,6 +2103,7 @@ function accountCard() {
     <div class="buttons"><button class="pill" data-add-cal>${icons.plus} Agenda koppelen</button>
       ${cals.length ? '<button class="pill ghost-neutral" data-refresh-cals>Nu verversen</button>' : ''}</div>
     ${others.length ? `<h4>Agenda’s van anderen</h4><ul class="list">${others.map(calendarRow).join('')}</ul>` : ''}
+    ${appleCard()}
     <div class="buttons sep"><button class="pill" data-password>Wachtwoord wijzigen</button>
       <button class="pill ghost" data-logout>Uitloggen</button></div>
   </section>`;
@@ -2157,6 +2244,14 @@ const MoreView = {
         toast('Code ingetrokken');
       }
       if (e.target.closest('[data-add-cal]')) calendarSheet(null);
+      if (e.target.closest('[data-apple-pick]')) applePick();
+      if (e.target.closest('[data-apple-all]')) appleAll();
+      if (e.target.closest('[data-apple-stop]')) {
+        const st = store.get('settings')?.data || {};
+        const prev = st.appleCal;
+        store.put('settings', { ...st, appleCal: null }, 'settings');
+        toast('Gestopt met doorzetten naar Apple Agenda', () => { store.put('settings', { ...st, appleCal: prev }, 'settings'); });
+      }
       const c = e.target.closest('[data-cal]');
       if (c) calendarSheet(c.dataset.cal);
       if (e.target.closest('[data-refresh-cals]')) {
@@ -2371,6 +2466,9 @@ async function boot() {
     const user = await store.session();
     if (!user) return loginScreen();
     store.start();
+    // Wat nog in de wachtrij stond (bijv. offline gemaakt), alsnog naar Apple Agenda sturen.
+    setTimeout(() => AC.flush(store, () => render()), 3000);
+    window.addEventListener('online', () => AC.flush(store, () => render()));
   }
   const fromHash = location.hash.slice(1);
   go(views[fromHash] ? fromHash : device.wall ? 'muur' : 'boodschappen');
