@@ -196,6 +196,7 @@ export function expand(events, from, to) {
           date,
           time: ev.start.allDay ? '' : ev.start.time,
           end: ev.start.allDay ? '' : (ev.end && !ev.end.allDay ? ev.end.time : ''),
+          uid: ev.uid || '',
           title: ev.title || '(geen titel)',
           location: ev.location || '',
           allDay: !!ev.start.allDay,
