@@ -10,6 +10,21 @@ import { VERSION, BUILD, BUILD_DATE } from './version.js';
 import * as P from './plants.js';
 import * as B from './baby.js';
 import * as S from './share.js';
+import * as ADM from './admin.js';
+
+// Kwam je binnen via een link uit een uitnodiging of wachtwoord-mail? Lees dat uit het adres
+// voordat Supabase het weghaalt; daarna vragen we om een (nieuw) wachtwoord.
+const authLink = (() => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('error_code') || h.get('error')) {
+    return { error: /expired/i.test(h.get('error_code') || h.get('error_description') || '')
+      ? 'Deze link is verlopen of al gebruikt. Vraag een nieuwe aan.'
+      : `De link werkt niet: ${h.get('error_description') || h.get('error')}` };
+  }
+  const t = h.get('type');
+  return h.get('access_token') && (t === 'recovery' || t === 'invite' || t === 'magiclink') ? { type: t } : null;
+})();
+if (authLink) history.replaceState(null, '', location.pathname + location.search);
 
 const store = new Store(window.THUIS_CONFIG || {});
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1947,11 +1962,12 @@ function babyWallLine() {
 // Meer / instellingen
 // =====================================================================
 
-function changePassword() {
+function changePassword({ title = 'Wachtwoord wijzigen', intro = '' } = {}) {
   sheet({
-    title: 'Wachtwoord wijzigen',
-    saveLabel: 'Wijzig',
-    body: `<label>Nieuw wachtwoord<input type="password" name="pw" minlength="8" required autocomplete="new-password"></label>
+    title,
+    saveLabel: 'Bewaar',
+    body: `${intro ? `<p class="hint">${intro}</p>` : ''}
+      <label>Nieuw wachtwoord<input type="password" name="pw" minlength="8" required autocomplete="new-password"></label>
       <label>Herhaal nieuw wachtwoord<input type="password" name="pw2" minlength="8" required autocomplete="new-password"></label>
       <p class="hint">Minimaal 8 tekens.</p>
       <p class="hint error" data-pwerror hidden></p>`,
@@ -2109,6 +2125,140 @@ function accountCard() {
   </section>`;
 }
 
+// ---------- Beheer (alleen voor de beheerder) ----------
+
+const admin = { users: null, me: '', loading: false, error: '' };
+
+async function loadUsers() {
+  admin.loading = true;
+  admin.error = '';
+  try {
+    const r = await ADM.call(store, { action: 'list' });
+    admin.users = r.users || [];
+    admin.me = r.me || '';
+  } catch (e) {
+    admin.error = e.message;
+  }
+  admin.loading = false;
+  render();
+}
+
+const nlDate = (iso, time = false) => new Date(iso).toLocaleString('nl-NL', {
+  day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}),
+});
+
+function userStatus(u) {
+  if (!u.confirmed) return u.invited_at ? `Uitgenodigd op ${nlDate(u.invited_at)}, nog niet geaccepteerd` : 'Nog niet bevestigd';
+  return u.last_sign_in_at ? `Laatst ingelogd ${nlDate(u.last_sign_in_at, true)}` : 'Nog nooit ingelogd';
+}
+
+function adminCard() {
+  if (!ADM.isAdmin(store)) return '';
+  if (!admin.users && !admin.loading && !admin.error) { admin.loading = true; setTimeout(loadUsers); }
+  const list = admin.users || [];
+  return `<section class="card">
+    <h3>Beheer</h3>
+    <p class="hint">Alleen jij ziet dit, als beheerder van Thuis.</p>
+    ${admin.error ? `<p class="hint error">${esc(admin.error)}</p><button class="pill ghost-neutral" data-adm-reload>Opnieuw proberen</button>`
+      : !admin.users ? '<p class="hint">Accounts ophalen…</p>'
+      : `<ul class="list">${list.map((u) => `<li class="row"><button class="row-main" data-adm-user="${esc(u.id)}">
+          <span class="title">${esc(u.name || u.email)}${u.id === admin.me ? ' <span class="hint">(jij)</span>' : ''}</span>
+          <span class="sub">${u.name ? `${esc(u.email)} · ` : ''}${esc(userStatus(u))}</span></button>
+          ${u.admin ? '<span class="tag p2">beheerder</span>' : ''}</li>`).join('')}</ul>`}
+    <div class="buttons"><button class="pill" data-adm-invite>${icons.plus} Iemand uitnodigen</button></div>
+  </section>`;
+}
+
+function inviteSheet() {
+  sheet({
+    title: 'Iemand uitnodigen',
+    saveLabel: 'Nodig uit',
+    body: `<label>E-mailadres<input type="email" name="email" required autocomplete="off" placeholder="naam@voorbeeld.nl"></label>
+      <label>Naam (optioneel)<input name="name" autocomplete="off" placeholder="bijv. Oma"></label>
+      <p class="hint">Diegene krijgt een e-mail met een link. Via die link opent Thuis en kiest diegene een eigen wachtwoord.
+        Iedereen met een account ziet en bewerkt alle lijsten.</p>
+      <p class="hint error" data-adm-error hidden></p>`,
+    onSave: (v, form) => {
+      const err = form.querySelector('[data-adm-error]');
+      const btn = form.querySelector('button[type=submit]');
+      btn.disabled = true;
+      ADM.call(store, { action: 'invite', email: v.email.trim(), name: v.name.trim() })
+        .then(() => {
+          form.closest('dialog').close(); form.closest('dialog').remove();
+          toast(`Uitnodiging verstuurd naar ${v.email.trim()}`);
+          loadUsers();
+        })
+        .catch((ex) => {
+          btn.disabled = false;
+          err.textContent = ex.message;
+          err.hidden = false;
+          // Mail lukte niet maar het account kan wel bestaan: dan kan de link nog gekopieerd worden.
+          loadUsers();
+        });
+      return false;
+    },
+  });
+}
+
+function userSheet(id) {
+  const u = (admin.users || []).find((x) => x.id === id);
+  if (!u) return;
+  const self = u.id === admin.me;
+  const dlg = sheet({
+    title: u.name || u.email,
+    saveLabel: 'Klaar',
+    body: `<p><b>${esc(u.email)}</b></p>
+      <p class="hint">${esc(userStatus(u))} · account sinds ${esc(nlDate(u.created_at))}${u.admin ? ' · beheerder' : ''}</p>
+      <h4>${u.confirmed ? 'Wachtwoord resetten' : 'Uitnodiging'}</h4>
+      <div class="buttons">
+        <button type="button" class="pill" data-adm-act="${u.confirmed ? 'reset' : 'reinvite'}">${u.confirmed ? 'Stuur resetmail' : 'Stuur uitnodiging opnieuw'}</button>
+        <button type="button" class="pill ghost-neutral" data-adm-act="link">Kopieer link</button>
+      </div>
+      <p class="hint">${u.confirmed
+        ? `De mail gaat naar ${esc(u.email)}, met een link om een nieuw wachtwoord te kiezen.`
+        : 'De mail bevat een link om Thuis te openen en een wachtwoord te kiezen.'}
+        Komt de mail niet aan? Kopieer dan de link en stuur hem zelf, bijvoorbeeld via WhatsApp. De link werkt één keer en is een uur geldig.</p>
+      <p class="hint error" data-adm-error hidden></p>
+      ${self ? '' : '<button type="button" class="danger" data-adm-act="remove">Account verwijderen</button>'}`,
+    onSave: () => {},
+  });
+  const err = dlg.querySelector('[data-adm-error]');
+  const fail = (m) => { err.textContent = m; err.hidden = false; };
+  dlg.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-adm-act]');
+    if (!b) return;
+    const act = b.dataset.admAct;
+    if (act === 'remove' && !confirm(`Het account van ${u.email} verwijderen? Diegene kan dan niet meer inloggen. De lijsten zelf blijven bestaan.`)) return;
+    err.hidden = true;
+    b.disabled = true;
+    try {
+      if (act === 'reset') {
+        await ADM.call(store, { action: 'reset', userId: u.id });
+        toast(`Resetmail verstuurd naar ${u.email}`);
+      } else if (act === 'reinvite') {
+        await ADM.call(store, { action: 'invite', email: u.email, name: u.name });
+        toast(`Uitnodiging opnieuw verstuurd naar ${u.email}`);
+      } else if (act === 'link') {
+        const r = await ADM.call(store, { action: 'link', userId: u.id });
+        const ok = await copyText(r.link);
+        if (!ok) {
+          // Kopiëren mag soms niet na een netwerkverzoek (iOS): toon de link dan om zelf te kopiëren.
+          b.insertAdjacentHTML('afterend', `<textarea readonly rows="4" class="adm-link">${esc(r.link)}</textarea>`);
+        }
+        toast(ok ? 'Link gekopieerd. Stuur hem zelf door.' : 'Kopieer de link hieronder');
+      } else if (act === 'remove') {
+        await ADM.call(store, { action: 'remove', userId: u.id });
+        dlg.close(); dlg.remove();
+        toast(`Account van ${u.email} verwijderd`);
+        loadUsers();
+      }
+    } catch (ex) {
+      fail(ex.message);
+    }
+    b.disabled = false;
+  });
+}
+
 // iOS negeert user-scalable=no soms; knijpen om te zoomen blokkeren we daarom ook zo.
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 
@@ -2225,7 +2375,7 @@ const MoreView = {
     });
     el.addEventListener('click', async (e) => {
       if (e.target.closest('[data-wall]')) go('muur');
-      if (e.target.closest('[data-logout]')) { await store.signOut(); boot(); }
+      if (e.target.closest('[data-logout]')) { admin.users = null; admin.error = ''; await store.signOut(); boot(); }
       if (e.target.closest('[data-password]')) changePassword();
       if (e.target.closest('[data-update]')) {
         toast('Nieuwste versie ophalen…');
@@ -2237,6 +2387,10 @@ const MoreView = {
         location.reload();
       }
       if (e.target.closest('[data-quick-new]')) newQuickCode();
+      if (e.target.closest('[data-adm-invite]')) inviteSheet();
+      if (e.target.closest('[data-adm-reload]')) { admin.error = ''; render(); }
+      const au = e.target.closest('[data-adm-user]');
+      if (au) userSheet(au.dataset.admUser);
       const rv = e.target.closest('[data-revoke]');
       if (rv && confirm('Deze code intrekken? De opdracht die hem gebruikt werkt dan niet meer.')) {
         const cur = store.get('settings')?.data || {};
@@ -2267,6 +2421,7 @@ const MoreView = {
     const statusText = { lokaal: 'Alleen op dit apparaat (nog niet gekoppeld aan Supabase)', online: 'Gesynchroniseerd', offline: 'Offline — wijzigingen worden later verstuurd', verbinden: 'Verbinden…' }[store.status];
     $('[data-region]', el).innerHTML = `
       ${accountCard()}
+      ${adminCard()}
       ${quickAddCard()}
       <section class="card">
         <h3>Wie wonen hier?</h3>
@@ -2437,13 +2592,30 @@ function loginScreen() {
     <div class="logo">${icons.check}</div>
     <h1>Thuis</h1>
     <p>Log in om de lijstjes te delen.</p>
+    ${authLink?.error ? `<p class="error">${esc(authLink.error)}</p>` : ''}
     <form class="stack">
       <input type="email" name="email" placeholder="E-mailadres" autocomplete="username" required>
       <input type="password" name="password" placeholder="Wachtwoord" autocomplete="current-password" required>
       <button class="pill big" type="submit">Inloggen</button>
       <p class="error" hidden></p>
+      <button type="button" class="link" data-forgot>Wachtwoord vergeten?</button>
     </form>
   </div>`;
+  $('[data-forgot]', app).onclick = async (e) => {
+    const f = e.target.form;
+    const err = $('.error', f);
+    const email = f.email.value.trim();
+    if (!email || !f.email.checkValidity()) { err.textContent = 'Vul eerst je e-mailadres in.'; err.hidden = false; return; }
+    e.target.disabled = true;
+    try {
+      await store.sendReset(email, ADM.appUrl());
+      err.textContent = `Als ${email} een account heeft, staat er nu een mail klaar met een link om een nieuw wachtwoord te kiezen.`;
+    } catch (ex) {
+      err.textContent = /rate|limit/i.test(ex.message) ? 'Er zijn net te veel mails verstuurd. Probeer het over een uur nog eens, of vraag de beheerder om een link.' : `Versturen mislukt: ${ex.message}`;
+    }
+    err.hidden = false;
+    e.target.disabled = false;
+  };
   $('form', app).onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
@@ -2466,6 +2638,16 @@ async function boot() {
     const user = await store.session();
     if (!user) return loginScreen();
     store.start();
+    // Rol vers ophalen, zodat Beheer verschijnt zonder opnieuw in te loggen.
+    store.refreshUser().then(() => render()).catch(() => {});
+    if (authLink?.error) { setTimeout(() => toast(authLink.error), 500); authLink.error = ''; }
+    if (authLink?.type) {
+      const invited = authLink.type === 'invite';
+      authLink.type = null;
+      setTimeout(() => changePassword(invited
+        ? { title: 'Welkom bij Thuis', intro: 'Kies een wachtwoord. Daarmee log je voortaan in op je iPhone of iPad.' }
+        : { title: 'Nieuw wachtwoord', intro: 'Kies een nieuw wachtwoord voor je account.' }), 300);
+    }
     // Wat nog in de wachtrij stond (bijv. offline gemaakt), alsnog naar Apple Agenda sturen.
     setTimeout(() => AC.flush(store, () => render()), 3000);
     window.addEventListener('online', () => AC.flush(store, () => render()));
