@@ -84,6 +84,19 @@ export class Store {
     return data.user;
   }
 
+  // Gebruiker vers ophalen (bijv. rol 'admin' die na het inloggen is gezet).
+  async refreshUser() {
+    if (!this.cloud) return null;
+    const { data, error } = await this.sb.auth.getUser();
+    if (!error && data.user) this.user = data.user;
+    return this.user;
+  }
+
+  async sendReset(email, redirectTo) {
+    const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+  }
+
   async changePassword(password) {
     const { error } = await this.sb.auth.updateUser({ password });
     if (error) throw error;

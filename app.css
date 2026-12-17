@@ -507,3 +507,7 @@ button, a, input, select, textarea, label { touch-action: manipulation; }
 .apple-err { color: var(--danger); font-style: normal; }
 .cal-dot { width: 18px; height: 18px; border-radius: 50%; flex: none; margin: 0 6px; }
 .card code { font-size: 13px; background: var(--card); padding: 1px 5px; border-radius: 5px; }
+
+/* Beheer: link om zelf te kopiëren */
+.adm-link { width: 100%; margin-top: 10px; font: 13px ui-monospace, monospace; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+.login .link { margin-top: 4px; }

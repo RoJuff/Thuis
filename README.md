@@ -87,6 +87,19 @@ Hij werkt ook offline: wijzigingen worden verstuurd zodra je weer verbinding heb
    **Meer → Mijn account → Afspraken naar Apple Agenda** de iCloud-agenda. De functie `apple-cal` zet afspraken via
    CalDAV in die agenda; ze komen niet dubbel terug via de agenda-link.
 
+9. **Gebruikersbeheer (optioneel)**: in **Meer → Beheer** kan de beheerder mensen uitnodigen, een wachtwoordreset sturen,
+   een link kopiëren om zelf door te sturen en accounts verwijderen. Zet de functie online en maak jezelf beheerder:
+   ```sh
+   supabase functions deploy admin-users --no-verify-jwt --project-ref <jouw-project-ref>
+   ```
+   ```sql
+   update auth.users set raw_app_meta_data = raw_app_meta_data || '{"role":"admin"}' where email = 'jij@voorbeeld.nl';
+   ```
+   Zet in Supabase bij **Authentication → URL Configuration** de *Site URL* op het adres van de app
+   (bijv. `https://<gebruikersnaam>.github.io/Thuis/`) en zet dat adres ook bij *Redirect URLs*; anders wijzen de links in de mails naar het verkeerde adres.
+   Let op: zonder eigen mailserver (**Authentication → Emails → SMTP Settings**) stuurt Supabase maar een paar mails per uur, en alleen naar leden
+   van je Supabase-team. Met **Kopieer link** kun je de link dan zelf versturen, bijvoorbeeld via WhatsApp.
+
 ### 2. App koppelen
 
 Vul die twee waarden in [`js/config.js`](js/config.js) in:
@@ -141,6 +154,7 @@ python3 -m http.server 8000
 - `js/categories.js` deelt artikelen in en splitst geplakte lijsten; `js/recipes.js` bevat de ingebouwde recepten;
   `js/ical.js` leest agenda's (inclusief herhalingen en tijdzones).
 - `supabase/functions/ics-proxy` is de serverfunctie die agenda-links ophaalt.
+- `js/admin.js` en `supabase/functions/admin-users` regelen het gebruikersbeheer; alleen accounts met `app_metadata.role = 'admin'` mogen dat.
 - `js/baby.js` bevat het sprongenschema, de teksten per sprong en de slaapgeluiden (Web Audio).
 - `js/plants.js` verkleint foto's en berekent het waterschema; `supabase/functions/plant-scan` stuurt de foto's naar Claude
   en geeft een vast rapport terug (soort, gezondheid, problemen, plek, verzorging, giftigheid).
